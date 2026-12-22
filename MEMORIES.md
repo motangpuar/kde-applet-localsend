@@ -3,7 +3,14 @@
 Session ledger for the LocalSend Plasma applet. Newest round first; keep entries short and factual.
 
 ## Current Status
-## Cancel button and version drift (branch fix/cancel-button, not committed)
+## Sender waits for the answer (fix/sender-wait, merged 2026-12-22)
+- prepare-upload: connect with HTTP_TIMEOUT (15 s), then read with PREPARE_TIMEOUT (PROMPT_TIMEOUT + 30 s).
+- Session.pending_conn holds the waiting connection; cancel shuts its socket down, the worker raises Cancelled.
+- The socket is registered under the lock after connect, so a cancel before or after registering is caught.
+- Tests: test_slow_answer_is_waited_for, test_cancel_while_waiting_for_answer; both fail with their fix removed.
+- Checks: 29/29 on the branch; 31 after merging fix/cancel-button.
+
+## Cancel button and version drift (fix/cancel-button, merged 2026-12-22)
 
 - 0.3.1 (`413735e`, #8) flipped the Cancel condition in `FullRepresentation.qml` to
   `status === "error" && direction === "send"`, so active transfers lost Cancel. Now
