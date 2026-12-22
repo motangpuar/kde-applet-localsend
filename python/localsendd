@@ -37,6 +37,11 @@ DISCOVERY_PORT = 53317
 DEFAULT_PORT = 53317
 PEER_TTL = 60.0
 PROMPT_TIMEOUT = 300.0
+# Read timeout for ordinary requests to a peer.
+HTTP_TIMEOUT = 15.0
+# prepare-upload returns only after the person on the other device answers, which can take as long
+# as the receiver's prompt. The official app waits for that answer too.
+PREPARE_TIMEOUT = PROMPT_TIMEOUT + 30.0
 PROGRESS_STEP = 512 * 1024
 PART_SUFFIX = ".localsend.part"
 HISTORY_MAX = 200
@@ -302,6 +307,8 @@ class Session:
         self.bytes_done = 0
         self.started_ms = now_ms()
         self.tokens: dict[str, str] = {}
+        # The connection waiting for prepare-upload; cancel closes it so the send stops at once.
+        self.pending_conn = None
 
     def recompute(self) -> None:
         self.bytes_done = sum(f["bytes"] for f in self.files)
@@ -1307,12 +1314,24 @@ def _base_url(peer: dict) -> str:
     return f"{scheme}://{host}:{peer['port']}"
 
 
-def _connection(peer: dict, cert: CertPair):
+def _connection(peer: dict, cert: CertPair, timeout: float | None = None):
+    timeout = HTTP_TIMEOUT if timeout is None else timeout
     if str(peer["protocol"]).lower() == "http":
-        return http.client.HTTPConnection(peer["ip"], peer["port"], timeout=15)
+        return http.client.HTTPConnection(peer["ip"], peer["port"], timeout=timeout)
     return http.client.HTTPSConnection(
-        peer["ip"], peer["port"], timeout=15, context=_client_context(cert)
+        peer["ip"], peer["port"], timeout=timeout, context=_client_context(cert)
     )
+
+
+def _drop_connection(conn) -> None:
+    """Unblock a thread waiting on `conn`: shutdown wakes a blocked read, close alone does not."""
+    sock = getattr(conn, "sock", None)
+    if sock is None:
+        return
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
 
 
 def start_send(state: AppState, peer: dict, paths: list[str], cert: CertPair) -> str:
@@ -1375,16 +1394,35 @@ def start_send(state: AppState, peer: dict, paths: list[str], cert: CertPair) ->
 
 
 def _run_send(state, session, peer, items, metas, cert) -> None:
+    # Connect (TCP and TLS) with the normal timeout, so a device that is gone fails fast; only the
+    # wait for the answer gets the long one. Register the open socket under the lock: cancel either
+    # sees it and shuts it down, or ran before and is caught by the status check.
     conn = _connection(peer, cert)
+    conn.connect()
+    conn.sock.settimeout(PREPARE_TIMEOUT)
     payload = json.dumps({"info": state.device, "files": metas}).encode()
-    conn.request(
-        "POST",
-        PATH_PREPARE,
-        body=payload,
-        headers={"Content-Type": "application/json", "Content-Length": str(len(payload))},
-    )
-    resp = conn.getresponse()
-    body = resp.read()
+    with state.lock:
+        if session.status == "cancelled":
+            conn.close()
+            raise Cancelled()
+        session.pending_conn = conn
+    try:
+        conn.request(
+            "POST",
+            PATH_PREPARE,
+            body=payload,
+            headers={"Content-Type": "application/json", "Content-Length": str(len(payload))},
+        )
+        resp = conn.getresponse()
+        body = resp.read()
+    except (OSError, http.client.HTTPException):
+        with state.lock:
+            if session.status == "cancelled":
+                raise Cancelled() from None
+        raise
+    finally:
+        with state.lock:
+            session.pending_conn = None
     if resp.status == 401:
         raise RuntimeError("receiver requires a PIN")
     if resp.status == 403:
@@ -1505,6 +1543,9 @@ def dispatch(state: AppState, req: dict, cert: CertPair) -> dict:
             if session is None:
                 return err(f"unknown session '{session_id}'")
             session.status = "cancelled"
+            waiting = session.pending_conn
+        if waiting is not None:
+            _drop_connection(waiting)
         return ok({"sessionId": session_id})
     if method == "retry":
         session_id = str(req.get("sessionId") or "")

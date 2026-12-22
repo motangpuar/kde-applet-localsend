@@ -3,6 +3,13 @@
 Every released plasmoid version is listed here. Numbers follow Semantic Versioning and match the
 archive name in the release assets.
 
+## Unreleased
+
+### Fixed
+
+- A send waits up to 330 s for the other device to accept, instead of failing after 15 s with "The read operation timed out".
+- Cancel stops a send that is still waiting for an answer at once, and the next queued send starts.
+
 ## 0.3.1 - 2026-11-24
 
 ### Fixed

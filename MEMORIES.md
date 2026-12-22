@@ -3,6 +3,13 @@
 Session ledger for the LocalSend Plasma applet. Newest round first; keep entries short and factual.
 
 ## Current Status
+## Sender waits for the answer (branch fix/sender-wait, not committed, 2026-12-22)
+- prepare-upload: connect with HTTP_TIMEOUT (15 s), then read with PREPARE_TIMEOUT (PROMPT_TIMEOUT + 30 s).
+- Session.pending_conn holds the waiting connection; cancel shuts its socket down, the worker raises Cancelled.
+- The socket is registered under the lock after connect, so a cancel before or after registering is caught.
+- Tests: test_slow_answer_is_waited_for, test_cancel_while_waiting_for_answer; both fail with their fix removed.
+- Checks: 29/29 Python tests.
+
 ## Release 0.3.0 (tag v0.3.0, release published)
 
 - `CHANGELOG.md` lost its `Unreleased` heading: the section is now `## 0.3.0 - 2026-11-13`, grouped as

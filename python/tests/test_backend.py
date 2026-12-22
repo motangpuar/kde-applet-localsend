@@ -802,6 +802,9 @@ class SendQueueTests(unittest.TestCase):
         self.peak = 0
         self._lock = threading.Lock()
         self.fail_once: set[str] = set()
+        # Seconds the receiver holds prepare-upload, as if its user had not answered yet.
+        self.prepare_hold = 0.0
+        self.release = threading.Event()
         self.httpd = FakeReceiver(("127.0.0.1", self.port), self._handler())
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(str(self.cert.cert_path), str(self.cert.key_path))
@@ -837,6 +840,7 @@ class SendQueueTests(unittest.TestCase):
         }
 
     def tearDown(self):
+        self.release.set()
         self.httpd.shutdown()
         if self._old is None:
             os.environ.pop("XDG_CONFIG_HOME", None)
@@ -869,6 +873,8 @@ class SendQueueTests(unittest.TestCase):
                     names = [f["fileName"] for f in payload["files"].values()]
                     with test._lock:
                         test.prepared.extend(names)
+                    if test.prepare_hold:
+                        test.release.wait(test.prepare_hold)
                     self._reply(200, {"sessionId": "remote-q", "files": {
                         fid: "tok-" + fid for fid in payload["files"]}})
                     return
@@ -927,6 +933,37 @@ class SendQueueTests(unittest.TestCase):
         self.assertEqual(self._wait(sid_a).status, "done")
         self.assertEqual(self.state.sessions[sid_b].status, "cancelled")
         self.assertEqual(self.prepared, ["a.bin"])
+
+    def test_slow_answer_is_waited_for(self):
+        # The receiver answers prepare-upload only when its user accepts. Waiting past the normal
+        # request timeout must not fail the send (0.3.1 gave up after 15 s with "timed out").
+        old = (mod.HTTP_TIMEOUT, mod.PREPARE_TIMEOUT)
+        mod.HTTP_TIMEOUT, mod.PREPARE_TIMEOUT = 1.0, 10.0
+        try:
+            self.prepare_hold = 2.0
+            sid = mod.start_send(self.state, self.peer, [str(self._source("a.bin", 64 * 1024))], self.cert)
+            session = self._wait(sid)
+            self.assertEqual(session.status, "done", session.error)
+        finally:
+            mod.HTTP_TIMEOUT, mod.PREPARE_TIMEOUT = old
+
+    def test_cancel_while_waiting_for_answer(self):
+        self.prepare_hold = 30.0
+        sid_a = mod.start_send(self.state, self.peer, [str(self._source("a.bin", 64 * 1024))], self.cert)
+        sid_b = mod.start_send(self.state, self.peer, [str(self._source("b.bin", 64 * 1024))], self.cert)
+        deadline = time.time() + 10
+        while not self.prepared and time.time() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(self.prepared, ["a.bin"])
+        self.prepare_hold = 0.0  # the next offer is answered at once
+        started = time.time()
+        self.assertTrue(mod.dispatch(self.state, {"method": "cancel", "sessionId": sid_a}, self.cert)["ok"])
+        # The transfer behind it runs only once the first worker has left the queue, so b finishing
+        # fast proves the wait was broken, not only that the status flag changed.
+        self.assertEqual(self._wait(sid_b, timeout=5).status, "done")
+        self.assertLess(time.time() - started, 3.0, "cancel waited for the receiver to answer")
+        self.assertEqual(self.state.sessions[sid_a].status, "cancelled")
+        self.assertEqual(self.prepared, ["a.bin", "b.bin"])
 
     def test_retry_requeues_only_failed_files(self):
         good = self._source("good.bin", 64 * 1024)
