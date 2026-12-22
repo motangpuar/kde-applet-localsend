@@ -3,11 +3,13 @@
 Session ledger for the LocalSend Plasma applet. Newest round first; keep entries short and factual.
 
 ## Current Status
-## Release 0.4.0 (branch release/0.4.0)
+## Release 0.4.0 (tag v0.4.0, release published 2026-12-22)
 - Version 0.4.0 in metadata.json and APP_VERSION; changelog section dated 2026-12-22.
 - README: popup screenshots from render-popup.sh, Firewall section, Use table for the new popup.
 - Screenshot sample data uses invented names only (alias Workstation); no real history or host names.
 - Store doc lists docs/popup-devices.png, popup-recent.png, popup-themes.png as previews.
+- Release workflow run 51051055194 and CI 51051048802 green; asset io.github.localsend.plasmoid-0.4.0.plasmoid (44087 bytes, 18 entries) matches SHA256SUMS 08cab6a00fd337a7f5ab63debbaae8e80e8a0a9a6c761eeb5b4ea550ea0b8969.
+- Release body set with gh release edit --notes-file: changelog section, install steps, firewall link, preview image.
 
 ## Plasma-native popup (feat/kde-design, merged 2026-12-22, installed on the host)
 - FullRepresentation rebuilt on PlasmaExtras.Representation, PlasmoidHeading, ExpandableListItem, ListSectionHeader, PlaceholderMessage, Kirigami.InlineMessage.
