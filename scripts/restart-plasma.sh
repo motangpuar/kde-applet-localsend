@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Restart plasmashell so applet QML is re-read from disk. Run on the session host
-# (from a distrobox: `distrobox-host-exec ./scripts/restart-plasma.sh`).
+# (from a container: `host-spawn -no-pty ./scripts/restart-plasma.sh`; install.sh prints the runner that works).
 set -uo pipefail
 
 # plasmashell runs inside app-plasmashell@<id>.service; restart the unit that actually owns the pid.

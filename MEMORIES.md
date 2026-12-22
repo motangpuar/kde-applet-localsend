@@ -3,6 +3,12 @@
 Session ledger for the LocalSend Plasma applet. Newest round first; keep entries short and factual.
 
 ## Current Status
+## Host runner for install (fix/install-host, merged 2026-12-22)
+- This container's distrobox-host-exec is a symlink to an xdg-open portal shim: runs nothing, exits 0.
+- scripts/host.sh accepts a runner only if it prints host-ok from the host; host-spawn -no-pty comes first.
+- Inside a container with no working runner, install copies the package and warns.
+- Verified: container run upgraded the host package; shim-only PATH falls back to the copy; the host uses kpackagetool6 directly.
+
 ## Sender waits for the answer (fix/sender-wait, merged 2026-12-22)
 - prepare-upload: connect with HTTP_TIMEOUT (15 s), then read with PREPARE_TIMEOUT (PROMPT_TIMEOUT + 30 s).
 - Session.pending_conn holds the waiting connection; cancel shuts its socket down, the worker raises Cancelled.

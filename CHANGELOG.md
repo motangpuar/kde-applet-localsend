@@ -12,6 +12,8 @@ archive name in the release assets.
 - Test: file names with spaces, quotes, `$` and backticks reach `localsendctl` through `manage.sh` unchanged.
 - A send waits up to 330 s for the other device to accept, instead of failing after 15 s with "The read operation timed out".
 - Cancel stops a send that is still waiting for an answer at once, and the next queued send starts.
+- install.sh and uninstall.sh run kpackagetool6 on the host from a container through the first runner that answers, so the package lands where plasmashell reads it.
+- install.sh prints the restart command with that runner.
 
 ## 0.3.1 - 2026-11-24
 

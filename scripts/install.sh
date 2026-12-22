@@ -2,11 +2,13 @@
 # Install the LocalSend applet. Everything ships inside the plasmoid package: the widget
 # supervises the daemon itself (contents/backend/manage.sh), so there is no systemd unit,
 # no ~/.local/bin entry and nothing else to remove when the applet is uninstalled.
-# Works from inside a distrobox: writes into the shared $HOME and uses the host
-# kpackagetool6 (via distrobox-host-exec) when it exists.
+# Works from inside a container: writes into the shared $HOME and runs kpackagetool6 on the host
+# through the first runner that works (scripts/host.sh).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=host.sh
+. "$HERE/scripts/host.sh"
 
 # Inside a distrobox the container $HOME is not the session home that plasmashell reads.
 # Prefer the host user's home when it is bind-mounted (distrobox mounts /home).
@@ -23,7 +25,7 @@ BACKEND_SRC="$PLASMOID_SRC/contents/backend"
 say() { printf '\033[1m%s\033[0m\n' "$*"; }
 
 run_host() {
-    if command -v "$1" >/dev/null 2>&1; then "$@"; else distrobox-host-exec "$@" 2>/dev/null || true; fi
+    on_host "$@" 2>/dev/null || true
 }
 
 say "1/3 checking the Python backend prerequisites"
@@ -55,13 +57,13 @@ rm -f "$TARGET_HOME/.local/bin/localsendd" \
 rm -f "$TARGET_HOME/.config/autostart/localsendd.desktop"
 
 say "3/3 installing plasmoid -> $PLASMOID_DST"
-if command -v kpackagetool6 >/dev/null 2>&1; then
-    kpackagetool6 --type Plasma/Applet --upgrade "$PLASMOID_SRC" 2>/dev/null \
-        || kpackagetool6 --type Plasma/Applet --install "$PLASMOID_SRC"
-elif command -v distrobox-host-exec >/dev/null 2>&1 && distrobox-host-exec command -v kpackagetool6 >/dev/null 2>&1; then
-    distrobox-host-exec kpackagetool6 --type Plasma/Applet --upgrade "$PLASMOID_SRC" 2>/dev/null \
-        || distrobox-host-exec kpackagetool6 --type Plasma/Applet --install "$PLASMOID_SRC"
+if have_kpackagetool; then
+    on_host kpackagetool6 --type Plasma/Applet --upgrade "$PLASMOID_SRC" 2>/dev/null \
+        || on_host kpackagetool6 --type Plasma/Applet --install "$PLASMOID_SRC"
 else
+    if in_container; then
+        printf 'install: no command reaches the host session; copying the package instead\n' >&2
+    fi
     rm -rf "$PLASMOID_DST"
     mkdir -p "$(dirname "$PLASMOID_DST")"
     cp -r "$PLASMOID_SRC" "$PLASMOID_DST"
@@ -73,7 +75,7 @@ Installed. The applet starts the daemon itself on load and stops it on removal; 
 also exits after 15 min without a widget heartbeat, so an orphan cannot outlive the widget.
 
 Next steps:
-  - restart plasmashell : distrobox-host-exec $HERE/scripts/restart-plasma.sh
+  - restart plasmashell : $(restart_hint "$HERE/scripts/restart-plasma.sh")
   - CLI (no PATH entry) : sh $PLASMOID_DST/contents/backend/manage.sh ctl state
   - daemon log          : \${XDG_CACHE_HOME:-\$HOME/.cache}/localsend-applet/daemon.log
   - received files go to ~/Downloads/LocalSend (override in ~/.config/localsendd/config.json)
