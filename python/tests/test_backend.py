@@ -1141,5 +1141,45 @@ class MdnsBrowseTests(HermeticDirs):
         finally:
             os.environ.pop("LOCALSENDD_MDNS_ADDR", None)
 
+
+class VersionTests(unittest.TestCase):
+    def test_daemon_version_matches_the_package(self):
+        meta = json.loads((ROOT / "plasmoid" / "io.github.localsend.plasmoid" / "metadata.json").read_text())
+        self.assertEqual(mod.APP_VERSION, meta["KPlugin"]["Version"])
+
+
+class ManageCtlQuotingTests(unittest.TestCase):
+    """`manage.sh ctl` must hand every argument to localsendctl unchanged (#8)."""
+
+    def test_awkward_file_names_reach_ctl_intact(self):
+        tmp = Path(tempfile.mkdtemp(prefix="lsd-manage-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        pkg = tmp / "pkg"
+        pkg.mkdir()
+        shutil.copy(ROOT / "plasmoid" / "io.github.localsend.plasmoid" / "contents" / "backend" / "manage.sh", pkg)
+        # Stand-ins: the daemon is never started for `ctl`, and the fake ctl echoes its argv as JSON.
+        (pkg / "localsendd").write_text("#!/bin/sh\nexit 0\n")
+        (pkg / "localsendctl").write_text(
+            f"#!{sys.executable}\nimport json, sys\nprint(json.dumps(sys.argv[1:]))\n"
+        )
+        args = [
+            "send", "peer-id", "a b.txt", "it's.txt", '"quoted".txt', "$HOME `id` \\x.txt",
+            "; echo pwned", "*.md", "tab\there.txt", "",
+        ]
+        env = {
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "HOME": str(tmp / "home"),
+            "XDG_DATA_HOME": str(tmp / "data"),
+            "XDG_CACHE_HOME": str(tmp / "cache"),
+            "XDG_RUNTIME_DIR": str(tmp / "run"),
+        }
+        out = subprocess.run(
+            ["sh", str(pkg / "manage.sh"), "ctl", *args],
+            env=env, cwd=tmp, capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout), args)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
