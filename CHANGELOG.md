@@ -3,6 +3,14 @@
 Every released plasmoid version is listed here. Numbers follow Semantic Versioning and match the
 archive name in the release assets.
 
+## Unreleased
+
+### Fixed
+
+- Running, queued and waiting transfers have their Cancel button back; 0.3.1 showed it only on failed sends.
+- The daemon reports the package version (`ctl state` said 0.2.0); a test keeps the two in step.
+- Test: file names with spaces, quotes, `$` and backticks reach `localsendctl` through `manage.sh` unchanged.
+
 ## 0.3.1 - 2026-11-24
 
 ### Fixed

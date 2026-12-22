@@ -23,7 +23,7 @@ D-Bus, no systemd, no compiler at run time.
 
 ## Commands
 - build/stage: `make backend` (`py_compile` + copy into `contents/backend/`)
-- test: `make test` (9 unittest cases; hermetic dirs, discovery off, real TLS loopback)
+- test: `make test` (29 unittest cases; hermetic dirs, discovery off, real TLS loopback)
 - lint: `make lint` (`py_compile` + `compileall`); `sh -n` on every script under `scripts/` and
   `contents/backend/manage.sh`
 - install: `./scripts/install.sh` (checks python3 ≥ 3.11, stages the backend, `kpackagetool6 --upgrade`)

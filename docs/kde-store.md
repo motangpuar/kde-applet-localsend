@@ -11,12 +11,12 @@ bullets, because the store renders it without a Markdown parser.
 | Summary | Send and receive files on your local network from the Plasma panel |
 | Category | Plasma 6 Applets |
 | License | MIT |
-| Version | 0.3.0 |
+| Version | 0.3.1 |
 | Homepage | https://github.com/motangpuar/kde-applet-localsend |
 | Source code | https://github.com/motangpuar/kde-applet-localsend |
 | Changelog | https://github.com/motangpuar/kde-applet-localsend/blob/main/CHANGELOG.md |
 | Release asset | https://github.com/motangpuar/kde-applet-localsend/releases/latest |
-| Download file | io.github.localsend.plasmoid-0.3.0.plasmoid |
+| Download file | io.github.localsend.plasmoid-0.3.1.plasmoid |
 | Preview | docs/icon-preview.png, plus two popup screenshots |
 
 ## Description

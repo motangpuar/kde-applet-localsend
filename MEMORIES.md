@@ -3,6 +3,20 @@
 Session ledger for the LocalSend Plasma applet. Newest round first; keep entries short and factual.
 
 ## Current Status
+## Cancel button and version drift (branch fix/cancel-button, not committed)
+
+- 0.3.1 (`413735e`, #8) flipped the Cancel condition in `FullRepresentation.qml` to
+  `status === "error" && direction === "send"`, so active transfers lost Cancel. Now
+  `status !== "error" || direction === "send"`: active rows can be stopped, a failed send can be
+  dropped or retried, a failed receive has neither (as before).
+- `APP_VERSION` sat at `0.2.0` through two releases. Set to `0.3.1`; `VersionTests` compares it with
+  `metadata.json` so the next bump has to touch both.
+- `ManageCtlQuotingTests` drives the real `manage.sh ctl` with a fake `localsendctl` that echoes argv.
+  It fails on the pre-#8 `manage.sh` (`a b.txt` split in two) and passes now.
+- README and KDE Store table name the 0.3.1 archive; CHANGELOG has an `Unreleased` section.
+- Suite: 29 tests. Run per class in parallel (`xargs -P4`), 25 s wall, `ReceiveFlowTests` is the long pole.
+- Not verified in a live panel: the QML change passes `qmllint` (0 findings) only.
+
 ## Release 0.3.0 (tag v0.3.0, release published)
 
 - `CHANGELOG.md` lost its `Unreleased` heading: the section is now `## 0.3.0 - 2026-11-13`, grouped as
