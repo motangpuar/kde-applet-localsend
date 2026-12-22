@@ -3,6 +3,16 @@
 Every released plasmoid version is listed here. Numbers follow Semantic Versioning and match the
 archive name in the release assets.
 
+## Unreleased
+
+### Changed
+
+- The popup keeps its rows between polls when nothing changed, instead of rebuilding them every 2 seconds.
+- Icon-only buttons carry a name, so a screen reader reads "Scan for devices now" instead of "button".
+- The popup uses only Plasma and Kirigami components, so the active Plasma theme draws its heading, switches, tabs, list highlights and messages.
+- Devices are expandable rows with Send Files as the main button and trust inside, like the Bluetooth applet.
+- Incoming offers, errors and the clear-history confirmation are inline messages with their actions.
+
 ## 0.3.1 - 2026-11-24
 
 ### Fixed

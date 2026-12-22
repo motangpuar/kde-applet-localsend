@@ -3,6 +3,33 @@
 Session ledger for the LocalSend Plasma applet. Newest round first; keep entries short and factual.
 
 ## Current Status
+## Plasma-native popup (branch feat/kde-design, not committed, installed on the host 2026-12-22)
+- FullRepresentation rebuilt on PlasmaExtras.Representation, PlasmoidHeading, ExpandableListItem, ListSectionHeader, PlaceholderMessage, Kirigami.InlineMessage.
+- Apple build kept on feat/apple-design (worktree ../kde-applet-localsend-apple-design) for comparison.
+- Render harness: `KIRIGAMI_FORCE_STYLE=Plasma` gives black text; `QT_QUICK_CONTROLS_STYLE=org.kde.desktop` plus the theme colors in kdeglobals matches plasmashell.
+- ScrollView `contentWidth: availableWidth` caused an implicitWidth binding loop in plasmashell; removed.
+- Placeholder height uses Math.floor: the layout rounds 459.9999 to 460 and showed a scroll bar.
+- ExpandableListItem.index is a plain property: set it from the `model` role, do not redeclare it.
+- Checks: test-qml 13/13, Python 29/29, qmllint 0, journal clean after install.
+- Open: live Cancel on a running send still unverified; sender 15 s timeout on prepare-upload.
+
+## KDE design, steps 1 and 2 (branch feat/kde-design, worktree ../kde-applet-localsend-kde-design, not committed)
+
+- Audit against the news curator's KDE rules found 11 gaps; this branch does the first two.
+- Poll: `main.qml` assigned `peers`, `sessions`, `history`, `prompts` new arrays every 2 s. An offscreen
+  `ListView` rebuilt all 16 visible rows per swap (scroll kept). `Snapshot.changedFields` compares
+  JSON per field; the switch-off reset goes through `applySnapshot` too, or the cache goes stale.
+  Sessions still change every poll while a transfer runs (`bytesDone`), so those rows still rebuild.
+- Six popup buttons and the settings reset button got `text` + `display: IconOnly`; the star names the
+  device ("Trust Phone").
+- `tests/qml/tst_popup.qml`: 9 cases, real `FullRepresentation` with a stub `applet`. Fails 6 of 9 on
+  `main`'s buttons with an always-assign snapshot. Container has `qmltestrunner`, Kirigami and Plasma
+  components; `console` needs `QT_FORCE_STDERR_LOGGING=1`.
+- `fix/cancel-button` also edits the cancel button and adds `## Unreleased` to CHANGELOG: expect a
+  conflict in both when the second branch merges.
+- Next: keyboard handling, one status surface (InlineMessage), PlaceholderMessage, theme colours,
+  Auto-accept to settings, confirm on Clear history, i18np.
+
 ## Release 0.3.0 (tag v0.3.0, release published)
 
 - `CHANGELOG.md` lost its `Unreleased` heading: the section is now `## 0.3.0 - 2026-11-13`, grouped as
