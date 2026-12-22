@@ -3,6 +3,13 @@
 Every released plasmoid version is listed here. Numbers follow Semantic Versioning and match the
 archive name in the release assets.
 
+## Unreleased
+
+### Fixed
+
+- install.sh and uninstall.sh run kpackagetool6 on the host from a container through the first runner that answers, so the package lands where plasmashell reads it.
+- install.sh prints the restart command with that runner.
+
 ## 0.3.1 - 2026-11-24
 
 ### Fixed

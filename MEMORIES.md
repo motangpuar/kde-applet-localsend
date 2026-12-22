@@ -3,6 +3,12 @@
 Session ledger for the LocalSend Plasma applet. Newest round first; keep entries short and factual.
 
 ## Current Status
+## Host runner for install (branch fix/install-host, not committed, 2026-12-22)
+- This container's distrobox-host-exec is a symlink to an xdg-open portal shim: runs nothing, exits 0.
+- scripts/host.sh accepts a runner only if it prints host-ok from the host; host-spawn -no-pty comes first.
+- Inside a container with no working runner, install copies the package and warns.
+- Verified: container run upgraded the host package; shim-only PATH falls back to the copy; the host uses kpackagetool6 directly.
+
 ## Release 0.3.0 (tag v0.3.0, release published)
 
 - `CHANGELOG.md` lost its `Unreleased` heading: the section is now `## 0.3.0 - 2026-11-13`, grouped as

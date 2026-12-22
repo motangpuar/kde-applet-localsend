@@ -4,6 +4,8 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=host.sh
+. "$HERE/scripts/host.sh"
 
 TARGET_HOME="${TARGET_HOME:-$HOME}"
 if [ -n "${CONTAINER_ID:-}" ] && [ -d "/home/$(id -un)" ] && [ "/home/$(id -un)" != "$HOME" ]; then
@@ -25,10 +27,8 @@ fi
 pkill -x localsendd >/dev/null 2>&1 || true
 
 say "2/3 removing the package"
-if command -v kpackagetool6 >/dev/null 2>&1; then
-    kpackagetool6 --type Plasma/Applet --remove "$PLASMOID_ID" || rm -rf "$PLASMOID_DST"
-elif command -v distrobox-host-exec >/dev/null 2>&1; then
-    distrobox-host-exec kpackagetool6 --type Plasma/Applet --remove "$PLASMOID_ID" || rm -rf "$PLASMOID_DST"
+if have_kpackagetool; then
+    on_host kpackagetool6 --type Plasma/Applet --remove "$PLASMOID_ID" || rm -rf "$PLASMOID_DST"
 else
     rm -rf "$PLASMOID_DST"
 fi

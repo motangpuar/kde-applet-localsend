@@ -10,7 +10,9 @@ D-Bus, no systemd, no compiler at run time.
 - Python ≥ 3.11, standard library only; `cryptography` optional for the self-signed certificate
   (`openssl` CLI fallback). No third-party packages, so no venv and no lockfile to maintain.
 - QML/Plasma 6 package (`KPackageStructure: Plasma/Applet`), Kirigami + PlasmaComponents3
-- Host integration: `kpackagetool6` lives on the host; container reaches it via `distrobox-host-exec`
+- Host integration: `kpackagetool6` lives on the host; `scripts/host.sh` picks the first runner that
+  prints from the host (`host-spawn -no-pty`, `distrobox-host-exec`, `flatpak-spawn --host`). The
+  `distrobox-host-exec` in this container is a shim that runs nothing and exits 0.
 
 ## Backend contract
 - `python/localsendd` + `python/localsendctl` are staged verbatim into `contents/backend/` by
@@ -23,13 +25,13 @@ D-Bus, no systemd, no compiler at run time.
 
 ## Commands
 - build/stage: `make backend` (`py_compile` + copy into `contents/backend/`)
-- test: `make test` (9 unittest cases; hermetic dirs, discovery off, real TLS loopback)
+- test: `make test` (27 unittest cases; hermetic dirs, discovery off, real TLS loopback)
 - lint: `make lint` (`py_compile` + `compileall`); `sh -n` on every script under `scripts/` and
   `contents/backend/manage.sh`
 - install: `./scripts/install.sh` (checks python3 ≥ 3.11, stages the backend, `kpackagetool6 --upgrade`)
 - uninstall: `./scripts/uninstall.sh` (`--purge` also drops config/history)
 - smoke: `sh /var/home/infidel/.local/share/plasma/plasmoids/io.github.localsend.plasmoid/contents/backend/manage.sh ctl state`
-- restart shell: `distrobox-host-exec ./scripts/restart-plasma.sh`
+- restart shell: `host-spawn -no-pty ./scripts/restart-plasma.sh` (install.sh prints the working form)
 - packaged verify: `make verify`
 
 ## Package layout
