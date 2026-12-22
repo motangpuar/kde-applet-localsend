@@ -48,7 +48,7 @@ Item {
     function sample(withPrompt, withTransfers) {
         const t = scene.now
         return {
-            "daemon": { "alias": "infidel@aurora", "port": 53317 },
+            "daemon": { "alias": "Workstation", "port": 53317 },
             "favorites": ["fp-phone"],
             "peers": [
                 { "fingerprint": "fp-phone", "alias": "Hot Mushroom", "ip": "192.168.1.23", "port": 53317,
@@ -70,13 +70,13 @@ Item {
             ] : [],
             "history": [
                 { "id": "h1", "direction": "receive", "peer": "Hot Mushroom", "status": "done", "bytes": 2730,
-                  "files": [{ "name": "smartLauncherFeeds.opml", "size": 2730, "path": "/tmp/a" }],
+                  "files": [{ "name": "meeting-notes.md", "size": 2730, "path": "/tmp/a" }],
                   "startedMs": t - 600000, "finishedMs": t - 596000 },
                 { "id": "h2", "direction": "send", "peer": "Hot Mushroom", "status": "done", "bytes": 15712811,
-                  "files": [{ "name": "freebsd-jails-reel.mp4", "size": 15712811, "path": "/tmp/b" }],
+                  "files": [{ "name": "birthday-video.mp4", "size": 15712811, "path": "/tmp/b" }],
                   "startedMs": t - 3600000, "finishedMs": t - 3595000 },
                 { "id": "h3", "direction": "send", "peer": "Strategic Pear", "status": "error", "bytes": 0,
-                  "error": "The read operation timed out",
+                  "error": "Declined on the other device",
                   "files": [{ "name": "payload.bin", "size": 67108864, "path": "/tmp/c" }],
                   "startedMs": t - 7200000, "finishedMs": t - 7180000 },
                 { "id": "h4", "direction": "receive", "peer": "Strategic Pear", "status": "done", "bytes": 5400000,

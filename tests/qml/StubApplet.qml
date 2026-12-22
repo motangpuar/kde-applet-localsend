@@ -16,7 +16,7 @@ QtObject {
     property bool expanded: true
     property string lastError: ""
     property string page: "devices"
-    property var daemon: ({ "alias": "infidel@aurora", "port": 53317 })
+    property var daemon: ({ "alias": "Workstation", "port": 53317 })
     property var peers: []
     property var prompts: []
     property var sessions: []

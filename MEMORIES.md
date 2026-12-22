@@ -3,6 +3,12 @@
 Session ledger for the LocalSend Plasma applet. Newest round first; keep entries short and factual.
 
 ## Current Status
+## Release 0.4.0 (branch release/0.4.0)
+- Version 0.4.0 in metadata.json and APP_VERSION; changelog section dated 2026-12-22.
+- README: popup screenshots from render-popup.sh, Firewall section, Use table for the new popup.
+- Screenshot sample data uses invented names only (alias Workstation); no real history or host names.
+- Store doc lists docs/popup-devices.png, popup-recent.png, popup-themes.png as previews.
+
 ## Plasma-native popup (feat/kde-design, merged 2026-12-22, installed on the host)
 - FullRepresentation rebuilt on PlasmaExtras.Representation, PlasmoidHeading, ExpandableListItem, ListSectionHeader, PlaceholderMessage, Kirigami.InlineMessage.
 - Apple build kept on feat/apple-design (worktree ../kde-applet-localsend-apple-design) for comparison.

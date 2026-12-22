@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-APP_VERSION = "0.3.1"
+APP_VERSION = "0.4.0"
 PROTOCOL_VERSION = "2.2"
 MULTICAST_ADDR = "224.0.0.167"
 DISCOVERY_PORT = 53317
