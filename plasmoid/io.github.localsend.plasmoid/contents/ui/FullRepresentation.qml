@@ -1,27 +1,38 @@
+pragma ComponentBehavior: Bound
+
 import QtQml
 import QtQuick
+import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents3
+import org.kde.plasma.extras as PlasmaExtras
 
-Item {
+// The popup, built only from Plasma and Kirigami components so the active Plasma theme draws all of
+// it: the heading strip, switches, buttons, list highlights, section headers and messages. The
+// layout follows the Bluetooth and KDE Connect applets: a heading with the switch and the page tabs,
+// a scrolling body, and a footer heading with the two settings people change from the tray.
+// No colour, radius or font size is set here; spacing comes from Kirigami.Units.
+PlasmaExtras.Representation {
     id: full
     required property var applet
 
     Layout.preferredWidth: Kirigami.Units.gridUnit * 24
     Layout.preferredHeight: Kirigami.Units.gridUnit * 28
+    Layout.minimumWidth: Kirigami.Units.gridUnit * 18
+    Layout.minimumHeight: Kirigami.Units.gridUnit * 18
 
-    // Drag files anywhere onto the popup: they go to the selected peer (or the first one).
-    property string selectedPeer: ""
+    collapseMarginsHint: true
 
-    // Favorites float to the top; the rest keep the daemon's alias order.
-    readonly property bool hasSelection: String(selectedPeer || "").length > 0
+    // ---- data -----------------------------------------------------------------------------------
+
+    // Trusted devices first, then by name.
     readonly property var orderedPeers: {
-        const favored = applet.favorites || []
+        const trusted = applet.favorites || []
         const list = (applet.peers || []).slice()
         list.sort((a, b) => {
-            const left = favored.indexOf(a.fingerprint) >= 0
-            const right = favored.indexOf(b.fingerprint) >= 0
+            const left = trusted.indexOf(a.fingerprint) >= 0
+            const right = trusted.indexOf(b.fingerprint) >= 0
             if (left !== right) {
                 return left ? -1 : 1
             }
@@ -30,67 +41,65 @@ Item {
         return list
     }
 
-    function dropTarget() {
-        if (full.selectedPeer.length > 0) {
-            return full.selectedPeer
-        }
-        return full.orderedPeers.length > 0 ? full.orderedPeers[0].fingerprint : ""
-    }
+    readonly property var activeSessions: (applet.sessions || []).filter(s =>
+        ["running", "negotiating", "waiting", "queued", "error"].indexOf(s.status) >= 0)
+
+    readonly property var historyRows: applet.history || []
+    readonly property bool hasTrusted: (applet.favorites || []).length > 0
+    readonly property bool onDevices: applet.page !== "history"
+    readonly property bool running: applet.networkEnabled && applet.daemonUp
+    property bool confirmClear: false
+    property var menuPaths: []
 
     function deviceIcon(deviceType) {
         if (deviceType === "mobile") return "smartphone"
-        if (deviceType === "headless") return "computer"
-        if (deviceType === "tv") return "tv"
+        if (deviceType === "tv") return "video-television"
+        if (deviceType === "headless") return "network-server"
         return "computer"
     }
 
-    function statusColor(status) {
-        if (status === "done") return Kirigami.Theme.positiveTextColor
-        if (status === "error" || status === "declined") return Kirigami.Theme.negativeTextColor
-        if (status === "queued") return Kirigami.Theme.textColor
-        return Kirigami.Theme.disabledTextColor
-    }
-
-    /// Readable words instead of the daemon's wire statuses.
-    function statusText(status) {
-        switch (status) {
-        case "done": return i18n("Completed")
-        case "error": return i18n("Failed")
-        case "declined": return i18n("Declined")
-        case "cancelled": return i18n("Cancelled")
-        case "timed out": return i18n("Timed out")
-        case "queued": return i18n("Queued")
-        default: return status ? String(status) : i18n("Unknown")
+    function peerSubtitle(peer) {
+        const parts = []
+        if (applet.isFavorite(peer.fingerprint)) {
+            parts.push(i18n("Trusted"))
         }
-    }
-
-    function filesLabel(count) {
-        return count === 1 ? i18n("1 file") : i18n("%1 files", count)
-    }
-
-    /// "3 files · 29.8 MiB · 2.1 s · 14.2 MiB/s" — the time of day lives in the row corner.
-    function historyMeta(entry, fileCount, duration) {
-        const parts = [full.filesLabel(fileCount), applet.formatBytes(entry.bytes || 0)]
-        if (duration > 0) {
-            parts.push(applet.formatDuration(duration))
-            const rate = applet.formatRate((Number(entry.bytes) || 0) / (duration / 1000))
-            if (rate.length > 0) {
-                parts.push(rate)
-            }
+        if (String(peer.deviceModel || "").length > 0) {
+            parts.push(peer.deviceModel)
         }
+        parts.push(peer.ip)
         return parts.join(" · ")
     }
 
-    function moreFilesLabel(count) {
-        return count === 1 ? i18n("1 more file") : i18n("%1 more files", count)
+    function sessionTitle(s) {
+        const peer = s.peer || i18n("unknown device")
+        if (s.status === "error") {
+            return s.direction === "send" ? i18n("Couldn't send to %1", peer) : i18n("Couldn't receive from %1", peer)
+        }
+        return s.direction === "send" ? i18n("Sending to %1", peer) : i18n("Receiving from %1", peer)
     }
 
-    /// Paths the daemon recorded for this transfer; entries from older runs have none.
+    function sessionSubtitle(s) {
+        if (s.status === "error") {
+            return s.error || i18n("The transfer failed.")
+        }
+        if (s.status === "queued") {
+            return i18n("Waiting for the current transfer")
+        }
+        if (s.status === "negotiating" || s.status === "waiting") {
+            return s.direction === "send" ? i18n("Waiting for %1 to accept…", s.peer || i18n("the device"))
+                                          : i18n("Preparing…")
+        }
+        const done = Number(s.bytesDone) || 0
+        const elapsed = Math.max(0.5, (Date.now() - Number(s.startedMs || 0)) / 1000)
+        const rate = applet.formatRate(done / elapsed)
+        const text = i18n("%1 of %2", applet.formatBytes(done), applet.formatBytes(s.bytesTotal || 0))
+        return rate.length > 0 ? text + " · " + rate : text
+    }
+
     function entryPaths(entry) {
-        const files = (entry && entry.files) || []
         const out = []
-        for (let i = 0; i < files.length; ++i) {
-            const path = String((files[i] && files[i].path) || "")
+        for (const f of (entry && entry.files) || []) {
+            const path = String((f && f.path) || "")
             if (path.length > 0) {
                 out.push(path)
             }
@@ -98,7 +107,7 @@ Item {
         return out
     }
 
-    /// Left click: one file opens, several are revealed together (that is what a card stands for).
+    /// One file opens; several are shown together in the file manager.
     function openEntry(entry) {
         const paths = full.entryPaths(entry)
         if (paths.length === 1) {
@@ -108,759 +117,550 @@ Item {
         }
     }
 
-    property var menuPaths: []
+    function entryTitle(entry) {
+        const files = entry.files || []
+        const first = files.length > 0 ? String(files[0].name || "") : i18n("Transfer")
+        return files.length > 1 ? i18np("%2 and 1 more", "%2 and %1 more", files.length - 1, first) : first
+    }
 
-    /// Right click: act on the clicked file, or on the whole transfer when the card was hit.
-    /// `point` is in `full` coordinates, which is also the menu's parent coordinate system.
-    function showFileMenu(paths, point) {
-        const list = (paths || []).filter(path => String(path || "").length > 0)
+    function entrySubtitle(entry) {
+        const peer = entry.peer || i18n("unknown device")
+        if (entry.status !== "done") {
+            const why = entry.error || (entry.status === "declined" ? i18n("Declined")
+                                      : entry.status === "cancelled" ? i18n("Cancelled")
+                                      : entry.status === "timed out" ? i18n("No answer") : i18n("Failed"))
+            return entry.direction === "send" ? i18n("To %1 · %2", peer, why) : i18n("From %1 · %2", peer, why)
+        }
+        const size = applet.formatBytes(entry.bytes || 0)
+        return entry.direction === "send" ? i18n("To %1 · %2", peer, size) : i18n("From %1 · %2", peer, size)
+    }
+
+    function stampOf(entry) {
+        return Number((entry && (entry.finishedMs || entry.startedMs)) || 0)
+    }
+
+    function showFileMenu(paths, item, position) {
+        const list = (paths || []).filter(p => String(p || "").length > 0)
         if (list.length === 0) {
             return
         }
         full.menuPaths = list
-        if (point) {
-            historyMenu.x = point.x
-            historyMenu.y = point.y
-        }
-        historyMenu.open()
+        const at = item.mapToItem(full, position.x, position.y)
+        fileMenu.popup(full, at.x, at.y)
     }
 
-    readonly property var historyRows: applet.history || []
-
-    /// Totals for the History tab header, recomputed only when the daemon snapshot changes.
-    readonly property var historySummary: {
-        const rows = full.historyRows
-        let sent = 0
-        let received = 0
-        let failed = 0
-        let bytes = 0
-        for (let i = 0; i < rows.length; ++i) {
-            const row = rows[i] || {}
-            if (row.direction === "send") {
-                sent += 1
-            } else {
-                received += 1
-            }
-            if (row.status !== "done") {
-                failed += 1
-            }
-            bytes += Number(row.bytes) || 0
-        }
-        return { "sent": sent, "received": received, "failed": failed,
-                 "bytes": bytes, "total": rows.length }
-    }
-
-    function historySummaryLine() {
-        const stats = full.historySummary
-        const parts = [i18n("%1 sent", stats.sent),
-                       i18n("%1 received", stats.received),
-                       applet.formatBytes(stats.bytes)]
-        if (stats.failed > 0) {
-            parts.push(i18n("%1 not completed", stats.failed))
-        }
-        return parts.join(" · ")
-    }
-
-    DropArea {
-        anchors.fill: parent
-        onDropped: (drop) => {
-            if (!drop.hasUrls) {
-                return
-            }
-            const target = full.dropTarget()
-            if (target.length === 0) {
-                return
-            }
-            applet.sendPaths(target, drop.urls)
-        }
-    }
-
-    ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: Kirigami.Units.smallSpacing
-        spacing: Kirigami.Units.smallSpacing
-
-        // ---- header ----
-        RowLayout {
-            Layout.fillWidth: true
+    // ---- heading: switch, status, scan, and the page tabs ---------------------------------------
+    header: PlasmaExtras.PlasmoidHeading {
+        contentItem: ColumnLayout {
             spacing: Kirigami.Units.smallSpacing
-
-            // Spinner while the daemon boots, static icon once it answers.
-            Item {
-                implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                implicitHeight: implicitWidth
-
-                Kirigami.Icon {
-                    anchors.fill: parent
-                    source: "network-transmit-receive"
-                    visible: !applet.startingUp
-                    opacity: applet.daemonUp ? 1.0 : 0.5
-                }
-
-                PlasmaComponents3.BusyIndicator {
-                    anchors.fill: parent
-                    running: applet.startingUp
-                    visible: applet.startingUp
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 0
-                PlasmaComponents3.Label {
-                    Layout.fillWidth: true
-                    elide: Text.ElideRight
-                    font.bold: true
-                    text: applet.daemonUp ? (applet.daemon.alias || i18n("LocalSend"))
-                                          : i18n("LocalSend")
-                }
-                PlasmaComponents3.Label {
-                    Layout.fillWidth: true
-                    elide: Text.ElideRight
-                    opacity: 0.7
-                    font: Kirigami.Theme.smallFont
-                    text: applet.daemonUp
-                          ? i18n("port %1 · this device", applet.daemon.port)
-                          : (applet.startingUp ? i18n("Starting the background service…")
-                             : (applet.lastError.length > 0 ? applet.lastError
-                                                            : i18n("Start localsendd to send files")))
-                }
-            }
-
-            PlasmaComponents3.ToolButton {
-                icon.name: "view-refresh"
-                enabled: !applet.scanning
-                onClicked: applet.scanForPeers()
-                PlasmaComponents3.ToolTip.text: applet.networkEnabled
-                    ? i18n("Scan for devices now")
-                    : i18n("Start the background service and scan")
-                PlasmaComponents3.ToolTip.visible: hovered
-                PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
-
-                PlasmaComponents3.BusyIndicator {
-                    anchors.centerIn: parent
-                    implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                    implicitHeight: implicitWidth
-                    running: applet.scanning
-                    visible: applet.scanning
-                }
-            }
-
-            PlasmaComponents3.ToolButton {
-                icon.name: "folder-open"
-                visible: applet.daemonUp
-                onClicked: applet.openDownloadDir()
-                PlasmaComponents3.ToolTip.text: i18n("Open download folder")
-                PlasmaComponents3.ToolTip.visible: hovered
-                PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
-            }
-        }
-
-        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Kirigami.Theme.disabledTextColor; opacity: 0.4 }
-
-        // ---- incoming prompts ----
-        Repeater {
-            model: applet.prompts
-            delegate: Rectangle {
-                required property var modelData
-                Layout.fillWidth: true
-                implicitHeight: promptColumn.implicitHeight + Kirigami.Units.largeSpacing
-                radius: Kirigami.Units.smallSpacing
-                color: Kirigami.Theme.neutralBackgroundColor
-                border.width: 1
-                border.color: Kirigami.Theme.positiveTextColor
-
-                ColumnLayout {
-                    id: promptColumn
-                    anchors.fill: parent
-                    anchors.margins: Kirigami.Units.smallSpacing
-                    spacing: Kirigami.Units.smallSpacing
-
-                    PlasmaComponents3.Label {
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        font.bold: true
-                        text: i18n("%1 → %2 file(s), %3",
-                                   modelData.peerAlias || modelData.peerIp,
-                                   modelData.fileCount,
-                                   applet.formatBytes(modelData.bytesTotal))
-                    }
-                    PlasmaComponents3.Label {
-                        Layout.fillWidth: true
-                        visible: (modelData.fileNames || []).length > 0
-                        elide: Text.ElideMiddle
-                        opacity: 0.75
-                        font: Kirigami.Theme.smallFont
-                        text: (modelData.fileNames || []).join(", ")
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        PlasmaComponents3.Button {
-                            Layout.fillWidth: true
-                            text: i18n("Accept")
-                            icon.name: "dialog-ok-apply"
-                            onClicked: applet.respond(modelData.id, true)
-                        }
-                        PlasmaComponents3.Button {
-                            Layout.fillWidth: true
-                            text: i18n("Decline")
-                            icon.name: "dialog-cancel"
-                            onClicked: applet.respond(modelData.id, false)
-                        }
-                    }
-                }
-            }
-        }
-
-        // ---- active transfers ----
-        Repeater {
-            model: applet.sessions
-            delegate: ColumnLayout {
-                required property var modelData
-                Layout.fillWidth: true
-                spacing: 0
-                visible: modelData.status === "running" || modelData.status === "negotiating"
-                         || modelData.status === "waiting" || modelData.status === "queued"
-                         || modelData.status === "error"
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Kirigami.Units.smallSpacing
-
-                    PlasmaComponents3.Label {
-                        Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                        maximumLineCount: modelData.status === "error" ? 4 : 1
-                        elide: modelData.status === "error" ? Text.ElideNone : Text.ElideRight
-                        font: Kirigami.Theme.smallFont
-                        text: {
-                            const direction = modelData.direction === "send" ? i18n("Sending") : i18n("Receiving")
-                            const peer = modelData.peer || i18n("peer")
-                            if (modelData.status === "error") {
-                                return direction + " · " + peer + " · " + (modelData.error || i18n("failed"))
-                            }
-                            if (modelData.status === "queued") {
-                                return direction + " · " + peer + " · " + i18n("waiting for the current transfer")
-                            }
-                            const done = applet.formatBytes(modelData.bytesDone || 0)
-                            const total = applet.formatBytes(modelData.bytesTotal || 0)
-                            const elapsed = Math.max(0.5, (Date.now() - Number(modelData.startedMs || 0)) / 1000)
-                            const rate = applet.formatRate((modelData.bytesDone || 0) / elapsed)
-                            const suffix = rate.length > 0 ? " · " + rate : ""
-                            return direction + " · " + peer + " · " + done + " / " + total + suffix
-                        }
-                    }
-                    PlasmaComponents3.ToolButton {
-                        icon.name: "view-refresh"
-                        visible: modelData.status === "error" && modelData.direction === "send"
-                        onClicked: applet.retrySession(modelData.id)
-                        PlasmaComponents3.ToolTip.text: i18n("Retry the failed files")
-                        PlasmaComponents3.ToolTip.visible: hovered
-                        PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
-                    }
-                    PlasmaComponents3.ToolButton {
-                        icon.name: "dialog-cancel"
-                        visible: modelData.status === "error" && modelData.direction === "send"
-                        onClicked: applet.cancelSession(modelData.id)
-                        PlasmaComponents3.ToolTip.text: i18n("Cancel transfer")
-                        PlasmaComponents3.ToolTip.visible: hovered
-                        PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
-                    }
-                }
-                PlasmaComponents3.ProgressBar {
-                    Layout.fillWidth: true
-                    visible: modelData.status !== "error"
-                    from: 0
-                    to: Math.max(1, Number(modelData.bytesTotal) || 1)
-                    value: Number(modelData.bytesDone) || 0
-                }
-            }
-        }
-
-        // ---- Devices / History tabs ----
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
-
-            PlasmaComponents3.TabBar {
-                id: viewTabs
-                currentIndex: applet.page === "history" ? 1 : 0
-                onCurrentIndexChanged: {
-                    applet.page = currentIndex === 1 ? "history" : "devices"
-                    // Clicking breaks the binding; restore it so programmatic page switches steer the tabs.
-                    currentIndex = Qt.binding(() => applet.page === "history" ? 1 : 0)
-                }
-                PlasmaComponents3.TabButton {
-                    text: i18n("Devices")
-                    icon.name: "network-wired"
-                    width: implicitWidth
-                }
-                PlasmaComponents3.TabButton {
-                    text: i18n("History")
-                    icon.name: "view-history"
-                    width: implicitWidth
-                }
-            }
-            Item { Layout.fillWidth: true }
-            PlasmaComponents3.Label {
-                visible: applet.page === "history" && full.historySummary.total > 0
-                Layout.fillWidth: true
-                elide: Text.ElideRight
-                horizontalAlignment: Text.AlignRight
-                opacity: 0.75
-                font: Kirigami.Theme.smallFont
-                text: full.historySummaryLine()
-            }
-            PlasmaComponents3.ToolButton {
-                icon.name: "edit-clear-history"
-                visible: applet.page === "history" && (applet.history || []).length > 0
-                onClicked: applet.clearHistory()
-                PlasmaComponents3.ToolTip.text: i18n("Clear history")
-                PlasmaComponents3.ToolTip.visible: hovered
-                PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
-            }
-        }
-
-        // ---- devices view ----
-        ListView {
-            id: peerList
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.preferredHeight: Kirigami.Units.gridUnit * 10
-            Layout.minimumHeight: Kirigami.Units.gridUnit * 4
-            visible: applet.page === "devices"
-            clip: true
-            model: full.orderedPeers
-            spacing: 2
-
-            delegate: Rectangle {
-                required property var modelData
-                width: peerList.width
-                implicitHeight: peerRow.implicitHeight + Kirigami.Units.smallSpacing
-                radius: Kirigami.Units.smallSpacing
-                color: full.selectedPeer === modelData.fingerprint
-                       ? Kirigami.Theme.highlightColor : "transparent"
-
-                RowLayout {
-                    id: peerRow
-                    anchors.fill: parent
-                    anchors.leftMargin: Kirigami.Units.smallSpacing
-                    anchors.rightMargin: Kirigami.Units.smallSpacing
-                    spacing: Kirigami.Units.smallSpacing
-
-                    Kirigami.Icon {
-                        source: full.deviceIcon(modelData.deviceType)
-                        implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                        implicitHeight: implicitWidth
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 0
-                        PlasmaComponents3.Label {
-                            Layout.fillWidth: true
-                            elide: Text.ElideRight
-                            text: modelData.alias || modelData.ip
-                            color: full.selectedPeer === modelData.fingerprint
-                                   ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                        }
-                        PlasmaComponents3.Label {
-                            Layout.fillWidth: true
-                            elide: Text.ElideRight
-                            opacity: 0.7
-                            font: Kirigami.Theme.smallFont
-                            text: modelData.ip + ":" + modelData.port
-                            color: full.selectedPeer === modelData.fingerprint
-                                   ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                        }
-                    }
-                    PlasmaComponents3.ToolButton {
-                        icon.name: applet.isFavorite(modelData.fingerprint) ? "rating" : "rating-unrated"
-                        onClicked: applet.toggleFavorite(modelData.fingerprint)
-                        PlasmaComponents3.ToolTip.text: applet.isFavorite(modelData.fingerprint)
-                                                     ? i18n("Trusted: offers from this device start without asking. Click to stop trusting.")
-                                                     : i18n("Trust this device")
-                        PlasmaComponents3.ToolTip.visible: hovered
-                        PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
-                    }
-                    PlasmaComponents3.Button {
-                        text: i18n("Send…")
-                        icon.name: "document-send"
-                        onClicked: applet.sendTo(modelData.fingerprint)
-                    }
-                }
-
-                TapHandler {
-                    onTapped: full.selectedPeer = modelData.fingerprint
-                }
-            }
-        }
-
-        PlasmaComponents3.Label {
-            Layout.fillWidth: true
-            visible: applet.page === "devices" && full.orderedPeers.length === 0
-            Layout.fillHeight: true
-            wrapMode: Text.WordWrap
-            opacity: 0.7
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            text: applet.daemonUp
-                  ? i18n("No devices discovered yet. Press refresh in the header, make sure the other device runs LocalSend on the same network, or drop files here once one appears.")
-                  : i18n("localsendd is not running.")
-        }
-
-        // ---- history view: one card per transfer, grouped by day ----
-        ListView {
-            id: historyList
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.preferredHeight: Kirigami.Units.gridUnit * 10
-            Layout.minimumHeight: Kirigami.Units.gridUnit * 4
-            visible: applet.page === "history"
-            clip: true
-            topMargin: Kirigami.Units.smallSpacing
-            bottomMargin: Kirigami.Units.largeSpacing
-            model: full.historyRows
-            spacing: 0
-            boundsBehavior: Flickable.StopAtBounds
-
-            delegate: ColumnLayout {
-                id: historyRow
-                required property var modelData
-                required property int index
-
-                readonly property var entry: modelData || ({})
-                readonly property real stamp: Number(entry.finishedMs || entry.startedMs || 0)
-                readonly property var previousEntry: index > 0 ? (full.historyRows[index - 1] || null) : null
-                readonly property bool startsDay: !previousEntry
-                    || applet.dayKey(Number(previousEntry.finishedMs || previousEntry.startedMs || 0))
-                       !== applet.dayKey(stamp)
-                readonly property var files: entry.files || []
-                readonly property var shownFiles: files.slice(0, 3)
-                readonly property int hiddenFiles: Math.max(0, files.length - shownFiles.length)
-                readonly property real duration:
-                    Math.max(0, Number(entry.finishedMs || 0) - Number(entry.startedMs || 0))
-                readonly property bool failed: entry.status !== "done"
-                readonly property var paths: full.entryPaths(entry)
-                readonly property bool actionable: paths.length > 0
-
-                width: historyList.width
-                spacing: Kirigami.Units.largeSpacing
-
-                PlasmaComponents3.Label {
-                    visible: historyRow.startsDay
-                    Layout.fillWidth: true
-                    Layout.topMargin: historyRow.index === 0 ? 0 : Kirigami.Units.largeSpacing
-                    Layout.bottomMargin: -Kirigami.Units.smallSpacing
-                    text: applet.dayLabel(historyRow.stamp)
-                    font.pointSize: Kirigami.Theme.smallFont.pointSize
-                    font.bold: true
-                    opacity: 0.6
-                }
-
-                Rectangle {
-                    id: historyCard
-                    readonly property var status: historyRow.entry.status
-
-                    Layout.fillWidth: true
-                    implicitHeight: historyCardLayout.implicitHeight + Kirigami.Units.largeSpacing * 2
-                    radius: Kirigami.Units.smallSpacing
-                    color: historyRow.failed
-                           ? Qt.rgba(Kirigami.Theme.negativeTextColor.r,
-                                     Kirigami.Theme.negativeTextColor.g,
-                                     Kirigami.Theme.negativeTextColor.b,
-                                     historyCardMouse.containsMouse ? 0.14 : 0.08)
-                           : (historyCardMouse.containsMouse
-                              ? Kirigami.Theme.hoverColor
-                              : Kirigami.Theme.alternateBackgroundColor)
-
-                    // Handles the card body: file rows above it consume their own clicks.
-                    MouseArea {
-                        id: historyCardMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        cursorShape: historyRow.actionable ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: (mouse) => {
-                            if (!historyRow.actionable) {
-                                return
-                            }
-                            if (mouse.button === Qt.RightButton) {
-                                full.showFileMenu(historyRow.paths,
-                                                  historyCardMouse.mapToItem(full, mouse.x, mouse.y))
-                            } else {
-                                full.openEntry(historyRow.entry)
-                            }
-                        }
-                    }
-
-                    RowLayout {
-                        id: historyCardLayout
-                        anchors.fill: parent
-                        anchors.margins: Kirigami.Units.largeSpacing
-                        spacing: Kirigami.Units.largeSpacing
-
-                        Kirigami.Icon {
-                            Layout.alignment: Qt.AlignTop
-                            Layout.topMargin: Kirigami.Units.smallSpacing
-                            implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                            implicitHeight: implicitWidth
-                            source: historyRow.entry.direction === "send" ? "document-send"
-                                                                         : "document-save"
-                            color: full.statusColor(historyCard.status)
-                        }
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: Kirigami.Units.smallSpacing
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: Kirigami.Units.smallSpacing
-
-                                PlasmaComponents3.Label {
-                                    Layout.fillWidth: true
-                                    elide: Text.ElideRight
-                                    font.bold: true
-                                    text: historyRow.entry.direction === "send"
-                                          ? i18n("Sent to %1", historyRow.entry.peer || i18n("unknown device"))
-                                          : i18n("Received from %1", historyRow.entry.peer || i18n("unknown device"))
-                                }
-
-                                Rectangle {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    visible: historyRow.failed
-                                    implicitWidth: historyChipLabel.implicitWidth + Kirigami.Units.largeSpacing
-                                    implicitHeight: historyChipLabel.implicitHeight + Kirigami.Units.smallSpacing / 2
-                                    radius: height / 2
-                                    color: Qt.rgba(full.statusColor(historyCard.status).r,
-                                                   full.statusColor(historyCard.status).g,
-                                                   full.statusColor(historyCard.status).b, 0.18)
-
-                                    PlasmaComponents3.Label {
-                                        id: historyChipLabel
-                                        anchors.centerIn: parent
-                                        text: full.statusText(historyCard.status)
-                                        color: full.statusColor(historyCard.status)
-                                        font.pointSize: Kirigami.Theme.smallFont.pointSize
-                                        font.bold: true
-                                    }
-                                }
-
-                                PlasmaComponents3.Label {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: applet.formatClock(historyRow.stamp)
-                                    opacity: 0.55
-                                    font: Kirigami.Theme.smallFont
-                                }
-                            }
-
-                            PlasmaComponents3.Label {
-                                Layout.fillWidth: true
-                                elide: Text.ElideRight
-                                opacity: 0.75
-                                font: Kirigami.Theme.smallFont
-                                text: full.historyMeta(historyRow.entry, historyRow.files.length,
-                                                       historyRow.duration)
-                            }
-
-                            Repeater {
-                                model: historyRow.shownFiles
-
-                                delegate: Item {
-                                    id: historyFile
-                                    required property var modelData
-
-                                    readonly property string path: String((modelData && modelData.path) || "")
-                                    readonly property bool known: path.length > 0
-
-                                    Layout.fillWidth: true
-                                    implicitHeight: historyFileName.implicitHeight
-                                                    + Kirigami.Units.smallSpacing * 2
-
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        radius: Kirigami.Units.smallSpacing / 2
-                                        color: historyFileMouse.containsMouse && historyFile.known
-                                               ? Kirigami.Theme.hoverColor
-                                               : "transparent"
-                                    }
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: Kirigami.Units.smallSpacing
-                                        anchors.rightMargin: Kirigami.Units.smallSpacing
-                                        spacing: Kirigami.Units.smallSpacing
-
-                                        PlasmaComponents3.Label {
-                                            id: historyFileName
-                                            Layout.fillWidth: true
-                                            text: (modelData && modelData.name) ? String(modelData.name) : ""
-                                            elide: Text.ElideMiddle
-                                            opacity: 0.85
-                                            font: Kirigami.Theme.smallFont
-                                        }
-
-                                        PlasmaComponents3.Label {
-                                            text: applet.formatBytes((modelData && modelData.size) || 0)
-                                            opacity: 0.5
-                                            font: Kirigami.Theme.smallFont
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: historyFileMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                        cursorShape: historyFile.known ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                        onClicked: (mouse) => {
-                                            if (!historyFile.known) {
-                                                return
-                                            }
-                                            if (mouse.button === Qt.RightButton) {
-                                                full.showFileMenu([historyFile.path],
-                                                                  historyFileMouse.mapToItem(full, mouse.x, mouse.y))
-                                            } else {
-                                                applet.openPath(historyFile.path)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            PlasmaComponents3.Label {
-                                visible: historyRow.hiddenFiles > 0
-                                Layout.fillWidth: true
-                                Layout.leftMargin: Kirigami.Units.smallSpacing
-                                text: full.moreFilesLabel(historyRow.hiddenFiles)
-                                opacity: 0.55
-                                font: Kirigami.Theme.smallFont
-                            }
-
-                            PlasmaComponents3.Label {
-                                Layout.fillWidth: true
-                                visible: historyRow.failed
-                                         && String(historyRow.entry.error || "").length > 0
-                                text: historyRow.entry.error || ""
-                                color: Kirigami.Theme.negativeTextColor
-                                font: Kirigami.Theme.smallFont
-                                wrapMode: Text.WordWrap
-                                maximumLineCount: 2
-                                elide: Text.ElideRight
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        PlasmaComponents3.Label {
-            Layout.fillWidth: true
-            visible: applet.page === "history" && (applet.history || []).length === 0
-            Layout.fillHeight: true
-            wrapMode: Text.WordWrap
-            opacity: 0.7
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            text: i18n("No transfers yet. Sent and received files show up here.")
-        }
-
-        // One menu, re-targeted with full.menuPaths: a Menu per delegate would leak items.
-    PlasmaComponents3.Menu {
-        id: historyMenu
-
-        PlasmaComponents3.MenuItem {
-            icon.name: "document-open"
-            text: i18n("Open File")
-            enabled: full.menuPaths.length === 1
-            onTriggered: applet.openPath(full.menuPaths[0])
-        }
-
-        PlasmaComponents3.MenuItem {
-            icon.name: "folder-open-symbolic"
-            text: i18n("Open File Location")
-            onTriggered: applet.revealPaths(full.menuPaths)
-        }
-    }
-
-    // ---- footer: master switch + trust settings ----
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
-
-            PlasmaComponents3.Switch {
-                id: enabledSwitch
-                Layout.fillWidth: true
-                text: i18n("LocalSend enabled")
-                onToggled: {
-                    if (checked !== applet.networkEnabled) {
-                        applet.setNetworkEnabled(checked)
-                    }
-                }
-                Binding {
-                    target: enabledSwitch
-                    property: "checked"
-                    value: applet.networkEnabled
-                    restoreMode: Binding.RestoreNone
-                }
-                PlasmaComponents3.ToolTip.text: applet.networkEnabled
-                    ? i18n("The background service runs: devices can discover and send to you")
-                    : i18n("Stops the background service: nothing announced, nothing received")
-                PlasmaComponents3.ToolTip.visible: hovered
-                PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
-            }
 
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.smallSpacing
-                visible: applet.daemonUp
 
                 PlasmaComponents3.Switch {
-                    id: autoAcceptSwitch
-                    text: i18n("Auto-accept trusted devices")
-                    enabled: (applet.favorites || []).length > 0
+                    id: masterSwitch
+                    objectName: "masterSwitch"
+                    text: i18n("LocalSend")
                     onToggled: {
-                        if (checked !== applet.autoAccept) {
-                            applet.setAutoAccept(checked)
+                        if (checked !== applet.networkEnabled) {
+                            applet.setNetworkEnabled(checked)
                         }
                     }
                     Binding {
-                        target: autoAcceptSwitch
+                        target: masterSwitch
                         property: "checked"
-                        value: applet.autoAccept
+                        value: applet.networkEnabled
                         restoreMode: Binding.RestoreNone
                     }
-                    PlasmaComponents3.ToolTip.text: (applet.favorites || []).length > 0
-                        ? i18n("Transfers from starred devices start without asking")
-                        : i18n("Star a device first")
+                }
+
+                PlasmaExtras.DescriptiveLabel {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignRight
+                    text: !applet.networkEnabled ? ""
+                        : applet.startingUp ? i18n("Starting…")
+                        : applet.daemonUp ? i18n("Visible as %1", applet.daemon.alias || i18n("this device"))
+                        : ""
+                }
+
+                PlasmaComponents3.ToolButton {
+                    visible: full.running && full.onDevices
+                    enabled: !applet.scanning
+                    text: i18n("Scan for devices")
+                    display: QQC2.AbstractButton.IconOnly
+                    icon.name: "view-refresh"
+                    onClicked: applet.scanForPeers()
+                    PlasmaComponents3.ToolTip.text: text
+                    PlasmaComponents3.ToolTip.visible: hovered
+                    PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    PlasmaComponents3.BusyIndicator {
+                        anchors.fill: parent
+                        visible: applet.scanning
+                        running: visible
+                    }
+                }
+
+                PlasmaComponents3.ToolButton {
+                    objectName: "clearButton"
+                    visible: full.running && !full.onDevices && full.historyRows.length > 0
+                    text: i18n("Clear history…")
+                    display: QQC2.AbstractButton.IconOnly
+                    icon.name: "edit-clear-history"
+                    onClicked: full.confirmClear = true
+                    PlasmaComponents3.ToolTip.text: text
                     PlasmaComponents3.ToolTip.visible: hovered
                     PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
-                PlasmaComponents3.Label {
-                    visible: (applet.favorites || []).length === 0
-                    opacity: 0.7
-                    font: Kirigami.Theme.smallFont
-                    text: i18n("Star a device to trust it")
-                }
-                Item { Layout.fillWidth: true }
             }
 
-            PlasmaComponents3.Label {
-                visible: applet.lastError.length > 0
+            PlasmaComponents3.TabBar {
+                id: tabs
                 Layout.fillWidth: true
-                elide: Text.ElideRight
-                font: Kirigami.Theme.smallFont
-                color: Kirigami.Theme.negativeTextColor
-                text: applet.lastError
+                visible: full.running
+                currentIndex: full.onDevices ? 0 : 1
+                onCurrentIndexChanged: {
+                    applet.page = currentIndex === 1 ? "history" : "devices"
+                    // Clicking breaks the binding; restore it so page changes from main.qml steer the tabs.
+                    currentIndex = Qt.binding(() => full.onDevices ? 0 : 1)
+                }
+                PlasmaComponents3.TabButton {
+                    text: i18n("Devices")
+                    icon.name: "network-wireless"
+                }
+                PlasmaComponents3.TabButton {
+                    text: i18n("Recent")
+                    icon.name: "document-open-recent"
+                }
             }
-            PlasmaComponents3.Label {
-                visible: !applet.networkEnabled
+        }
+    }
+
+    // ---- footer: the two settings people change from the tray -----------------------------------
+    footer: PlasmaExtras.PlasmoidHeading {
+        position: PlasmaComponents3.ToolBar.Footer
+        visible: full.running
+        contentItem: RowLayout {
+            spacing: Kirigami.Units.smallSpacing
+
+            PlasmaComponents3.Switch {
+                id: autoAcceptSwitch
+                objectName: "autoAcceptSwitch"
                 Layout.fillWidth: true
-                opacity: 0.7
-                wrapMode: Text.WordWrap
-                font: Kirigami.Theme.smallFont
-                text: i18n("LocalSend is off: the background service is stopped, so other devices cannot see or reach this machine.")
+                text: i18n("Accept from trusted devices")
+                enabled: full.hasTrusted
+                onToggled: {
+                    if (checked !== applet.autoAccept) {
+                        applet.setAutoAccept(checked)
+                    }
+                }
+                Binding {
+                    target: autoAcceptSwitch
+                    property: "checked"
+                    value: applet.autoAccept
+                    restoreMode: Binding.RestoreNone
+                }
+                PlasmaComponents3.ToolTip.text: full.hasTrusted
+                    ? i18n("Transfers from trusted devices start without asking")
+                    : i18n("Trust a device first: expand it in the Devices list")
+                PlasmaComponents3.ToolTip.visible: hovered
+                PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
+
+            PlasmaComponents3.ToolButton {
+                text: i18n("Open download folder")
+                display: QQC2.AbstractButton.IconOnly
+                icon.name: "folder-download"
+                onClicked: applet.openDownloadDir()
+                PlasmaComponents3.ToolTip.text: text
+                PlasmaComponents3.ToolTip.visible: hovered
+                PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+            }
+        }
+    }
+
+    // ---- body -------------------------------------------------------------------------------------
+    contentItem: PlasmaComponents3.ScrollView {
+        id: scroll
+
+        PlasmaComponents3.ScrollBar.horizontal.policy: PlasmaComponents3.ScrollBar.AlwaysOff
+
+        Flickable {
+            id: body
+            contentWidth: width
+            contentHeight: bodyColumn.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+
+            // Files dropped outside a device row go to the only device, if there is exactly one.
+            DropArea {
+                width: body.width
+                height: Math.max(body.height, body.contentHeight)
+                onDropped: (drop) => {
+                    if (drop.hasUrls && full.orderedPeers.length === 1) {
+                        applet.sendPaths(full.orderedPeers[0].fingerprint, drop.urls)
+                    }
+                }
+            }
+
+            ColumnLayout {
+                id: bodyColumn
+                width: body.width
+                spacing: Kirigami.Units.smallSpacing
+
+                Item { implicitHeight: Kirigami.Units.smallSpacing }
+
+                // ---- off, starting, unreachable ----
+                // Fills the rest of the view; the message sits in its centre, as in Plasma's own applets.
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.floor(Math.max(Kirigami.Units.gridUnit * 10, scroll.availableHeight - y))
+                    visible: !full.running
+                    PlasmaExtras.PlaceholderMessage {
+                        anchors.centerIn: parent
+                        width: parent.width - Kirigami.Units.gridUnit * 2
+                        iconName: !applet.networkEnabled ? "network-disconnect"
+                                : applet.startingUp ? "network-connect" : "network-offline"
+                        text: !applet.networkEnabled ? i18n("LocalSend is off")
+                            : applet.startingUp ? i18n("Starting…")
+                            : i18n("Can't reach the background service")
+                        explanation: !applet.networkEnabled ? i18n("Turn it on to see nearby devices and receive files.")
+                                   : applet.startingUp ? "" : applet.lastError
+                        helpfulAction: applet.startingUp ? null : powerAction
+                        Kirigami.Action {
+                            id: powerAction
+                            icon.name: applet.networkEnabled ? "view-refresh" : "system-run"
+                            text: applet.networkEnabled ? i18n("Try Again") : i18n("Turn On")
+                            onTriggered: applet.networkEnabled ? applet.scanForPeers() : applet.setNetworkEnabled(true)
+                        }
+                    }
+                }
+
+                // ---- incoming offers ----
+                Repeater {
+                    model: full.running ? applet.prompts : []
+                    delegate: Kirigami.InlineMessage {
+                        id: offer
+                        required property var modelData
+                        objectName: "offer"
+                        Layout.fillWidth: true
+                        Layout.margins: Kirigami.Units.smallSpacing
+                        visible: true
+                        type: Kirigami.MessageType.Information
+                        icon.name: "document-send"
+                        text: i18np("<b>%2</b> wants to send you a file: %3 (%4)",
+                                    "<b>%2</b> wants to send you %1 files: %3 (%4)",
+                                    modelData.fileCount, modelData.peerAlias || modelData.peerIp,
+                                    (modelData.fileNames || []).join(", "),
+                                    applet.formatBytes(modelData.bytesTotal))
+                        actions: [
+                            Kirigami.Action {
+                                text: i18n("Accept")
+                                icon.name: "dialog-ok-apply"
+                                onTriggered: applet.respond(offer.modelData.id, true)
+                            },
+                            Kirigami.Action {
+                                text: i18n("Decline")
+                                icon.name: "dialog-cancel"
+                                onTriggered: applet.respond(offer.modelData.id, false)
+                            }
+                        ]
+                    }
+                }
+
+                // ---- transfers ----
+                PlasmaExtras.ListSectionHeader {
+                    Layout.fillWidth: true
+                    visible: full.running && full.activeSessions.length > 0
+                    text: i18n("Transfers")
+                }
+                Repeater {
+                    model: full.running ? full.activeSessions : []
+                    delegate: ColumnLayout {
+                        id: transfer
+                        required property var modelData
+                        readonly property bool failed: modelData.status === "error"
+                        Layout.fillWidth: true
+                        Layout.leftMargin: Kirigami.Units.largeSpacing
+                        Layout.rightMargin: Kirigami.Units.smallSpacing
+                        spacing: Kirigami.Units.smallSpacing
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Kirigami.Units.largeSpacing
+
+                            Kirigami.Icon {
+                                implicitWidth: Kirigami.Units.iconSizes.medium
+                                implicitHeight: implicitWidth
+                                source: transfer.failed ? "dialog-error"
+                                      : transfer.modelData.direction === "send" ? "document-send" : "document-save"
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+                                PlasmaComponents3.Label {
+                                    Layout.fillWidth: true
+                                    text: full.sessionTitle(transfer.modelData)
+                                    elide: Text.ElideRight
+                                }
+                                PlasmaComponents3.Label {
+                                    Layout.fillWidth: true
+                                    text: full.sessionSubtitle(transfer.modelData)
+                                    elide: Text.ElideRight
+                                    wrapMode: transfer.failed ? Text.Wrap : Text.NoWrap
+                                    maximumLineCount: 2
+                                    opacity: transfer.failed ? 1 : 0.75
+                                    color: transfer.failed ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+                                }
+                            }
+                            PlasmaComponents3.ToolButton {
+                                visible: transfer.failed && transfer.modelData.direction === "send"
+                                text: i18n("Retry the failed files")
+                                display: QQC2.AbstractButton.IconOnly
+                                icon.name: "view-refresh"
+                                onClicked: applet.retrySession(transfer.modelData.id)
+                                PlasmaComponents3.ToolTip.text: text
+                                PlasmaComponents3.ToolTip.visible: hovered
+                                PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+                            }
+                            PlasmaComponents3.ToolButton {
+                                // Active transfers can be stopped; a failed send can be dropped instead of retried.
+                                visible: !transfer.failed || transfer.modelData.direction === "send"
+                                text: transfer.failed ? i18n("Dismiss") : i18n("Cancel transfer")
+                                display: QQC2.AbstractButton.IconOnly
+                                icon.name: transfer.failed ? "edit-clear" : "process-stop"
+                                onClicked: applet.cancelSession(transfer.modelData.id)
+                                PlasmaComponents3.ToolTip.text: text
+                                PlasmaComponents3.ToolTip.visible: hovered
+                                PlasmaComponents3.ToolTip.delay: Kirigami.Units.toolTipDelay
+                            }
+                        }
+                        PlasmaComponents3.ProgressBar {
+                            Layout.fillWidth: true
+                            visible: !transfer.failed
+                            indeterminate: transfer.modelData.status !== "running"
+                            from: 0
+                            to: Math.max(1, Number(transfer.modelData.bytesTotal) || 1)
+                            value: Number(transfer.modelData.bytesDone) || 0
+                        }
+                    }
+                }
+
+                // ---- devices ----
+                PlasmaExtras.ListSectionHeader {
+                    Layout.fillWidth: true
+                    visible: full.running && full.onDevices && full.activeSessions.length > 0
+                    text: i18n("Devices")
+                }
+
+                ListView {
+                    id: peerList
+                    objectName: "peerList"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: contentHeight
+                    visible: full.running && full.onDevices && full.orderedPeers.length > 0
+                    interactive: false
+                    currentIndex: -1
+                    model: full.orderedPeers
+                    // A new model resets the current row to 0, which would paint the highlight.
+                    onModelChanged: currentIndex = -1
+                    highlight: PlasmaExtras.Highlight {}
+                    highlightMoveDuration: Kirigami.Units.shortDuration
+                    highlightResizeDuration: Kirigami.Units.shortDuration
+                    keyNavigationEnabled: true
+
+                    // Like a Bluetooth device: the row expands; Send is its main button, trust lives inside.
+                    delegate: PlasmaExtras.ExpandableListItem {
+                        id: peerItem
+                        required property var modelData
+                        // The base type's index is a plain property; take the row number from the model role.
+                        required property var model
+                        index: model.index
+                        readonly property bool trusted: applet.isFavorite(modelData.fingerprint)
+                        icon: full.deviceIcon(modelData.deviceType)
+                        iconEmblem: trusted ? "emblem-favorite" : ""
+                        title: modelData.alias || modelData.ip
+                        subtitle: full.peerSubtitle(modelData)
+                        defaultActionButtonAction: Kirigami.Action {
+                            icon.name: "document-send"
+                            text: i18n("Send Files…")
+                            onTriggered: applet.sendTo(peerItem.modelData.fingerprint)
+                        }
+                        contextualActions: [
+                            Kirigami.Action {
+                                icon.name: peerItem.trusted ? "rating-unrated" : "rating"
+                                text: peerItem.trusted ? i18n("Stop Trusting") : i18n("Trust This Device")
+                                onTriggered: applet.toggleFavorite(peerItem.modelData.fingerprint)
+                            }
+                        ]
+
+                        // Dropped files go to this device; the theme's highlight marks the target.
+                        DropArea {
+                            anchors.fill: parent
+                            onEntered: peerList.currentIndex = peerItem.index
+                            onExited: if (peerList.currentIndex === peerItem.index) peerList.currentIndex = -1
+                            onDropped: (drop) => {
+                                if (drop.hasUrls) {
+                                    applet.sendPaths(peerItem.modelData.fingerprint, drop.urls)
+                                    drop.accept()
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Fills the rest of the view; the message sits in its centre, as in Plasma's own applets.
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.floor(Math.max(Kirigami.Units.gridUnit * 10, scroll.availableHeight - y))
+                    visible: full.running && full.onDevices && full.orderedPeers.length === 0
+                    PlasmaExtras.PlaceholderMessage {
+                        anchors.centerIn: parent
+                        width: parent.width - Kirigami.Units.gridUnit * 2
+                        iconName: "network-wireless"
+                        text: i18n("No devices found")
+                        explanation: i18n("Open LocalSend on the other device and connect it to the same network.")
+                        helpfulAction: Kirigami.Action {
+                            icon.name: "view-refresh"
+                            text: i18n("Scan Again")
+                            onTriggered: applet.scanForPeers()
+                        }
+                    }
+                }
+
+                // ---- recent ----
+                Kirigami.InlineMessage {
+                    objectName: "confirmClear"
+                    Layout.fillWidth: true
+                    Layout.margins: Kirigami.Units.smallSpacing
+                    visible: full.confirmClear && full.running && !full.onDevices
+                    type: Kirigami.MessageType.Warning
+                    text: i18np("Clear 1 transfer from the history? Received files stay in the download folder.",
+                                "Clear all %1 transfers from the history? Received files stay in the download folder.",
+                                full.historyRows.length)
+                    actions: [
+                        Kirigami.Action {
+                            text: i18n("Clear")
+                            icon.name: "edit-clear-history"
+                            onTriggered: {
+                                full.confirmClear = false
+                                applet.clearHistory()
+                            }
+                        },
+                        Kirigami.Action {
+                            text: i18n("Cancel")
+                            icon.name: "dialog-cancel"
+                            onTriggered: full.confirmClear = false
+                        }
+                    ]
+                }
+
+                ListView {
+                    id: historyList
+                    objectName: "historyList"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: contentHeight
+                    visible: full.running && !full.onDevices && full.historyRows.length > 0
+                    interactive: false
+                    model: full.historyRows
+                    keyNavigationEnabled: true
+
+                    // A section header names each day; rows are stock item delegates.
+                    delegate: ColumnLayout {
+                        id: entry
+                        required property var modelData
+                        required property int index
+                        readonly property real stamp: full.stampOf(modelData)
+                        readonly property bool startsDay: index === 0
+                            || applet.dayKey(full.stampOf(full.historyRows[index - 1])) !== applet.dayKey(stamp)
+                        readonly property bool failed: modelData.status !== "done"
+                        readonly property var paths: full.entryPaths(modelData)
+
+                        width: ListView.view.width
+                        spacing: 0
+
+                        PlasmaExtras.ListSectionHeader {
+                            Layout.fillWidth: true
+                            visible: entry.startsDay
+                            text: applet.dayLabel(entry.stamp)
+                        }
+
+                        PlasmaComponents3.ItemDelegate {
+                            id: historyRow
+                            Layout.fillWidth: true
+                            enabled: entry.paths.length > 0 || entry.failed
+                            text: full.entryTitle(entry.modelData)
+                            Accessible.description: full.entrySubtitle(entry.modelData)
+                            onClicked: full.openEntry(entry.modelData)
+
+                            contentItem: RowLayout {
+                                spacing: Kirigami.Units.largeSpacing
+                                Kirigami.Icon {
+                                    implicitWidth: Kirigami.Units.iconSizes.medium
+                                    implicitHeight: implicitWidth
+                                    source: entry.failed ? "dialog-error"
+                                          : entry.modelData.direction === "send" ? "document-send" : "document-save"
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 0
+                                    PlasmaComponents3.Label {
+                                        Layout.fillWidth: true
+                                        text: historyRow.text
+                                        elide: Text.ElideMiddle
+                                    }
+                                    PlasmaComponents3.Label {
+                                        Layout.fillWidth: true
+                                        text: historyRow.Accessible.description
+                                        elide: Text.ElideRight
+                                        opacity: entry.failed ? 1 : 0.75
+                                        color: entry.failed ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+                                    }
+                                }
+                                PlasmaExtras.DescriptiveLabel {
+                                    text: applet.formatClock(entry.stamp)
+                                }
+                            }
+
+                            TapHandler {
+                                acceptedButtons: Qt.RightButton
+                                onTapped: (point) => full.showFileMenu(entry.paths, historyRow, point.position)
+                            }
+                        }
+                    }
+                }
+
+                // Fills the rest of the view; the message sits in its centre, as in Plasma's own applets.
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.floor(Math.max(Kirigami.Units.gridUnit * 10, scroll.availableHeight - y))
+                    visible: full.running && !full.onDevices && full.historyRows.length === 0
+                    PlasmaExtras.PlaceholderMessage {
+                        anchors.centerIn: parent
+                        width: parent.width - Kirigami.Units.gridUnit * 2
+                        iconName: "document-open-recent"
+                        text: i18n("No recent transfers")
+                        explanation: i18n("Files you send and receive appear here.")
+                    }
+                }
+            }
+        }
+    }
+
+    // One menu, re-targeted on open: a Menu per delegate would leak items.
+    PlasmaComponents3.Menu {
+        id: fileMenu
+        PlasmaComponents3.MenuItem {
+            icon.name: "document-open"
+            text: i18n("Open")
+            enabled: full.menuPaths.length === 1
+            onTriggered: applet.openPath(full.menuPaths[0])
+        }
+        PlasmaComponents3.MenuItem {
+            icon.name: "folder-open"
+            text: i18n("Show in Folder")
+            onTriggered: applet.revealPaths(full.menuPaths)
         }
     }
 }
