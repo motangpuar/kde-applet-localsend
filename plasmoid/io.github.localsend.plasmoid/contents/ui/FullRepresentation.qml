@@ -337,6 +337,39 @@ PlasmaExtras.Representation {
                     }
                 }
 
+                // ---- firewall ----
+                // firewalld answers exactly, per network zone. ufw keeps its rules root-only, so the
+                // hint for ufw shows only while no device is found.
+                Kirigami.InlineMessage {
+                    id: firewallMessage
+                    objectName: "firewallMessage"
+                    readonly property var fw: applet.firewall || ({})
+                    readonly property bool ufwHint: fw.tool === "ufw" && full.orderedPeers.length === 0
+                    Layout.fillWidth: true
+                    Layout.margins: Kirigami.Units.smallSpacing
+                    visible: full.running && full.onDevices && (fw.blocked === true || ufwHint)
+                    type: fw.blocked === true ? Kirigami.MessageType.Warning : Kirigami.MessageType.Information
+                    text: fw.fixing ? i18n("Waiting for the administrator password…")
+                        : String(fw.error || "").length > 0 ? fw.error
+                        : fw.blocked === true
+                            ? i18n("The firewall blocks LocalSend on this network (zone %1). Other devices cannot see this PC or send to it.", fw.zone)
+                            : i18n("The ufw firewall is on. If other devices cannot find this PC, allow %1.", (fw.missing || []).join(", "))
+                    actions: [
+                        Kirigami.Action {
+                            text: i18n("Allow…")
+                            icon.name: "object-unlocked"
+                            enabled: !firewallMessage.fw.fixing
+                            onTriggered: applet.allowFirewall()
+                        },
+                        Kirigami.Action {
+                            text: i18n("Firewall Settings")
+                            icon.name: "preferences-security-firewall"
+                            visible: firewallMessage.fw.settings === true
+                            onTriggered: applet.openFirewallSettings()
+                        }
+                    ]
+                }
+
                 // ---- incoming offers ----
                 Repeater {
                     model: full.running ? applet.prompts : []

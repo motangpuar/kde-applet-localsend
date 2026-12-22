@@ -40,8 +40,18 @@ Then right click the panel or desktop, **Add Widgets**, and pick **LocalSend**. 
 
 Other devices find this PC through UDP port 53317 and mDNS on UDP port 5353, and send files to TCP
 port 53317. A firewall that blocks these ports hides the PC from phones, even when the PC can still
-see them. The widget does not change firewall rules: that needs an administrator password, and the
-right rule depends on the network you are on.
+see them.
+
+The widget checks the firewall when it starts, when you change networks, when you press the refresh
+button, and every two minutes. With firewalld it asks which zone your network is in and whether that
+zone lets the ports through; if not, the Devices tab shows a warning. **Allow…** opens the missing
+ports in that zone after Plasma asks for the administrator password. **Firewall Settings** opens the
+Firewall page in System Settings. The widget never changes the firewall without that approval.
+
+![The firewall warning in Breeze light and Breeze dark](docs/popup-firewall.png)
+
+ufw keeps its rules readable by root only, so with ufw on the widget cannot tell whether the ports are
+open. It shows a softer hint, and only while no device is found. To open the ports by hand:
 
 | Firewall | Allow LocalSend |
 |---|---|

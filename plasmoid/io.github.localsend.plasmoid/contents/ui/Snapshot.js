@@ -1,10 +1,10 @@
 .pragma library
 
 // The daemon snapshot fields the widget mirrors, with the value an absent field takes.
-var FIELDS = ["daemon", "peers", "prompts", "sessions", "history", "favorites"]
+var FIELDS = ["daemon", "peers", "prompts", "sessions", "history", "favorites", "firewall"]
 
 function emptyValue(key) {
-    return key === "daemon" ? ({}) : []
+    return key === "daemon" || key === "firewall" ? ({}) : []
 }
 
 /// Fields of `snapshot` whose JSON differs from `shown` (field name -> JSON text of the last

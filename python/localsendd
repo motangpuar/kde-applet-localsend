@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import errno
 import fcntl
+import glob
 import hashlib
 import http.client
 import json
@@ -21,6 +22,7 @@ import signal
 import socket
 import ssl
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -468,6 +470,9 @@ class AppState:
         self.last_seen = time.time()
         self.idle_exit = 0
         self.shutdown = threading.Event()
+        # Last firewall check (see check_firewall); `firewall_kick` asks for a new one now.
+        self.firewall: dict = {}
+        self.firewall_kick = threading.Event()
 
     # --- lifecycle ---------------------------------------------------------
     def touch(self) -> None:
@@ -585,6 +590,7 @@ class AppState:
             prompts = sorted((p.as_json() for p in self.prompts.values()), key=lambda p: p["createdMs"])
             favorites = list(self.favorites)
             auto_accept = self.auto_accept
+            firewall = dict(self.firewall)
         with self.history._lock:
             history = [dict(e) for e in self.history.entries]
         return {
@@ -603,7 +609,183 @@ class AppState:
             "peers": peers,
             "sessions": sessions,
             "prompts": prompts,
+            "firewall": firewall,
         }
+
+
+# --------------------------------------------------------------------------- firewall
+# Other devices reach this PC on UDP 53317 (announcements), TCP <https port> (transfers) and UDP 5353
+# (mDNS). The daemon only reads the firewall; changing it needs the user's approval through polkit,
+# so `allow_firewall` runs only when the user presses Allow in the popup.
+FIREWALL_RECHECK = 120.0
+FIREWALL_POLL = 10.0
+UFW_CONF = Path("/etc/ufw/ufw.conf")
+ROUTE_TABLE = Path("/proc/net/route")
+KCM_FIREWALL_GLOBS = (
+    "/usr/lib*/qt6/plugins/plasma/kcms/systemsettings/kcm_firewall.so",
+    "/usr/lib/*/qt6/plugins/plasma/kcms/systemsettings/kcm_firewall.so",
+)
+MDNS_RULE = "5353/udp"
+
+
+def _run(cmd: list[str], timeout: float = 15.0) -> tuple[int, str]:
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return -1, ""
+    return done.returncode, done.stdout.strip()
+
+
+def default_interface() -> str:
+    """The interface of the default IPv4 route: the network the phones are on."""
+    try:
+        lines = ROUTE_TABLE.read_text().splitlines()[1:]
+    except OSError:
+        return ""
+    for line in lines:
+        fields = line.split()
+        if len(fields) > 1 and fields[1] == "00000000":
+            return fields[0]
+    return ""
+
+
+def firewall_rules(https_port: int) -> list[str]:
+    """The ports LocalSend needs open, in firewalld's `port/proto` form."""
+    return [f"{DISCOVERY_PORT}/udp", f"{https_port}/tcp", MDNS_RULE]
+
+
+def _covers(spec: str, rule: str) -> bool:
+    """True when a firewalld port spec (`53317/tcp`, `1025-65535/udp`) includes `rule`."""
+    try:
+        ports, proto = spec.split("/", 1)
+        port, want = rule.split("/", 1)
+        low, _, high = ports.partition("-")
+        return proto == want and int(low) <= int(port) <= int(high or low)
+    except ValueError:
+        return False
+
+
+def _kcm_present() -> bool:
+    return any(glob.glob(pattern) for pattern in KCM_FIREWALL_GLOBS)
+
+
+def check_firewall(https_port: int) -> dict:
+    """Read whether the active firewall lets LocalSend through. Never changes anything.
+
+    `blocked` is true only when firewalld says the announcement or transfer port is closed in the
+    zone of the network in use. ufw keeps its rules root-only, so for ufw `known` is false and the
+    popup words its hint as a possibility.
+    """
+    status = {"tool": "", "zone": "", "known": True, "blocked": False, "missing": [],
+              "settings": _kcm_present(), "checkedMs": now_ms()}
+    cmd = shutil.which("firewall-cmd")
+    if cmd and _run([cmd, "--state"])[0] == 0:
+        status["tool"] = "firewalld"
+        zone = ""
+        iface = default_interface()
+        if iface:
+            rc, out = _run([cmd, f"--get-zone-of-interface={iface}"])
+            zone = out if rc == 0 else ""
+        if not zone:
+            rc, out = _run([cmd, "--get-default-zone"])
+            zone = out if rc == 0 else ""
+        status["zone"] = zone
+        if not zone:
+            status["known"] = False
+            return status
+        rc, target = _run([cmd, "--permanent", f"--zone={zone}", "--get-target"])
+        if rc == 0 and target == "ACCEPT":
+            return status  # a trusted zone takes everything
+        missing = [r for r in firewall_rules(https_port)
+                   if _run([cmd, f"--zone={zone}", f"--query-port={r}"])[0] != 0]
+        if missing:
+            # A service can open the port too (mdns, or one the user defined for LocalSend).
+            rc, out = _run([cmd, f"--zone={zone}", "--list-services"])
+            for service in out.split() if rc == 0 else []:
+                rc, info = _run([cmd, f"--info-service={service}"])
+                for line in info.splitlines() if rc == 0 else []:
+                    if line.strip().startswith("ports:"):
+                        specs = line.split(":", 1)[1].split()
+                        missing = [r for r in missing if not any(_covers(s, r) for s in specs)]
+        status["missing"] = missing
+        # mDNS is a second way to be found; on its own it does not hide the PC.
+        status["blocked"] = any(r != MDNS_RULE for r in missing)
+        return status
+    try:
+        ufw_on = re.search(r"^\s*ENABLED\s*=\s*yes", UFW_CONF.read_text(), re.M) is not None
+    except OSError:
+        ufw_on = False
+    if ufw_on:
+        status.update(tool="ufw", known=False, missing=firewall_rules(https_port))
+    return status
+
+
+def firewall_fix_command(status: dict) -> list[list[str]]:
+    """The commands Allow runs. Each one asks for the admin password through polkit."""
+    missing = list(status.get("missing") or [])
+    if status.get("tool") == "firewalld" and status.get("zone") and missing:
+        cmd = shutil.which("firewall-cmd") or "firewall-cmd"
+        return [
+            [cmd, "--permanent", f"--zone={status['zone']}"] + [f"--add-port={r}" for r in missing],
+            [cmd, "--reload"],
+        ]
+    if status.get("tool") == "ufw" and missing:
+        script = " && ".join(f"ufw allow {r}" for r in missing)
+        return [["pkexec", "sh", "-c", script]]
+    return []
+
+
+def refresh_firewall(state: AppState, fixing: bool | None = None, error: str | None = None) -> None:
+    """Check again and publish. `fixing` and `error` default to the values already published."""
+    status = check_firewall(int(state.device["port"]))
+    with state.lock:
+        status["fixing"] = bool(state.firewall.get("fixing")) if fixing is None else fixing
+        error = str(state.firewall.get("error") or "") if error is None else error
+        # An error from Allow stays only while the ports are still closed.
+        status["error"] = error if status["blocked"] else ""
+        state.firewall = status
+
+
+def allow_firewall(state: AppState) -> dict:
+    with state.lock:
+        status = dict(state.firewall)
+        if status.get("fixing"):
+            return {"started": False, "reason": "already waiting for approval"}
+    commands = firewall_fix_command(status)
+    if not commands:
+        return {"started": False, "reason": "nothing to allow"}
+
+    def worker() -> None:
+        error = ""
+        for command in commands:
+            # Five minutes: the password dialog waits for the user.
+            rc, _ = _run(command, timeout=300.0)
+            if rc != 0:
+                error = "The firewall was not changed: the request was cancelled or failed."
+                break
+        # One publish: the popup never sees "done" next to the old, still blocked, result.
+        refresh_firewall(state, fixing=False, error=error)
+
+    with state.lock:
+        state.firewall["fixing"] = True
+        state.firewall["error"] = ""
+    threading.Thread(target=worker, name="firewall-allow", daemon=True).start()
+    return {"started": True}
+
+
+def firewall_loop(state: AppState) -> None:
+    """Check at start, every FIREWALL_RECHECK seconds, on a network change, and when kicked."""
+    last_iface = None
+    last_check = 0.0
+    while not state.shutdown.is_set():
+        iface = default_interface()
+        due = time.time() - last_check >= FIREWALL_RECHECK
+        if state.firewall_kick.is_set() or iface != last_iface or due:
+            state.firewall_kick.clear()
+            last_iface = iface
+            last_check = time.time()
+            refresh_firewall(state)
+        state.firewall_kick.wait(FIREWALL_POLL)
 
 
 # --------------------------------------------------------------------------- HTTPS receive server
@@ -1588,7 +1770,14 @@ def dispatch(state: AppState, req: dict, cert: CertPair) -> dict:
         state.set_auto_accept(enabled)
         return ok({"autoAcceptFavorites": enabled})
     if method == "scan":
+        state.firewall_kick.set()
         return ok(request_scan(state))
+    if method == "firewall-allow":
+        return ok(allow_firewall(state))
+    if method == "firewall-check":
+        refresh_firewall(state)
+        with state.lock:
+            return ok({"firewall": dict(state.firewall)})
     if method == "shutdown":
         state.shutdown.set()
         return ok({"stopping": True})
@@ -1835,6 +2024,8 @@ def main(argv: list[str]) -> int:
         ).start()
     if os.environ.get("LOCALSENDD_MDNS", "1") != "0":
         threading.Thread(target=mdns_loop, args=(state, device), name="mdns", daemon=True).start()
+    if os.environ.get("LOCALSENDD_FIREWALL", "1") != "0":
+        threading.Thread(target=firewall_loop, args=(state,), name="firewall", daemon=True).start()
 
     print(
         f"localsendd: alias='{device['alias']}' https://0.0.0.0:{port} "

@@ -92,7 +92,8 @@ Item {
         ["devices", "devices", true, true, ""],
         ["recent", "history", false, false, ""],
         ["empty", "devices", false, false, "empty"],
-        ["off", "devices", false, false, "off"]
+        ["off", "devices", false, false, "off"],
+        ["firewall", "devices", false, false, "firewall"]
     ]
     property int shot: 0
     readonly property string outPrefix: Qt.application.arguments[Qt.application.arguments.length - 1]
@@ -107,6 +108,10 @@ Item {
             data.peers = []
             data.sessions = []
             data.prompts = []
+        }
+        if (entry[4] === "firewall") {
+            data.firewall = { "tool": "firewalld", "zone": "public", "known": true, "blocked": true,
+                              "missing": ["53317/udp", "53317/tcp"], "settings": true }
         }
         applet.applySnapshot(data)
     }

@@ -1179,6 +1179,182 @@ class MdnsBrowseTests(HermeticDirs):
             os.environ.pop("LOCALSENDD_MDNS_ADDR", None)
 
 
+FAKE_FIREWALL_CMD = r"""#!/usr/bin/env python3
+# Stand-in for firewall-cmd: answers from the JSON file in $FAKE_FW and logs every call.
+import json, os, sys
+path = os.environ["FAKE_FW"]
+conf = json.load(open(path))
+with open(path + ".log", "a") as log:
+    log.write(json.dumps(sys.argv[1:]) + "\n")
+args = sys.argv[1:]
+opts = dict(a[2:].split("=", 1) for a in args if a.startswith("--") and "=" in a)
+if "--state" in args:
+    sys.exit(0 if conf.get("running", True) else 252)
+if "get-zone-of-interface" in opts:
+    print(conf.get("zone", "public")); sys.exit(0)
+if "--get-default-zone" in args:
+    print(conf.get("zone", "public")); sys.exit(0)
+if "--get-target" in args:
+    print(conf.get("target", "default")); sys.exit(0)
+if "query-port" in opts:
+    sys.exit(0 if opts["query-port"] in conf.get("open", []) else 1)
+if "--list-services" in args:
+    print(" ".join(conf.get("services", {}))); sys.exit(0)
+if "info-service" in opts:
+    print(opts["info-service"]); print("  ports: " + " ".join(conf.get("services", {}).get(opts["info-service"], [])))
+    sys.exit(0)
+if "--permanent" in args and any(a.startswith("--add-port=") for a in args):
+    if conf.get("refuse"):
+        sys.exit(1)
+    conf.setdefault("open", []).extend(a.split("=", 1)[1] for a in args if a.startswith("--add-port="))
+    json.dump(conf, open(path, "w")); sys.exit(0)
+if "--reload" in args:
+    sys.exit(0)
+sys.exit(2)
+"""
+
+
+class FirewallTests(unittest.TestCase):
+    """The firewall check and the Allow action, against a fake firewall-cmd on PATH."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="lsd-fw-"))
+        self._env = {k: os.environ.get(k) for k in ("PATH", "FAKE_FW", "XDG_CONFIG_HOME")}
+        self._mod = (mod.ROUTE_TABLE, mod.UFW_CONF, mod.KCM_FIREWALL_GLOBS)
+        bindir = self.dir / "bin"
+        bindir.mkdir()
+        fake = bindir / "firewall-cmd"
+        fake.write_text(FAKE_FIREWALL_CMD)
+        fake.chmod(0o755)
+        os.environ["PATH"] = f"{bindir}:{os.environ.get('PATH', '/usr/bin:/bin')}"
+        os.environ["FAKE_FW"] = str(self.dir / "fw.json")
+        os.environ["XDG_CONFIG_HOME"] = str(self.dir / "config")
+        route = self.dir / "route"
+        route.write_text("Iface\tDestination\tGateway\nwlan0\t00000000\t0101A8C0\n")
+        mod.ROUTE_TABLE = route
+        mod.UFW_CONF = self.dir / "ufw.conf"
+        mod.KCM_FIREWALL_GLOBS = ()
+
+    def tearDown(self):
+        mod.ROUTE_TABLE, mod.UFW_CONF, mod.KCM_FIREWALL_GLOBS = self._mod
+        for key, value in self._env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def fw(self, **conf):
+        Path(os.environ["FAKE_FW"]).write_text(json.dumps(conf))
+
+    def calls(self):
+        log = Path(os.environ["FAKE_FW"] + ".log")
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    def test_closed_zone_is_blocked(self):
+        self.fw(zone="public", open=["5353/udp"])
+        status = mod.check_firewall(53317)
+        self.assertEqual(status["tool"], "firewalld")
+        self.assertEqual(status["zone"], "public")
+        self.assertTrue(status["blocked"])
+        self.assertEqual(status["missing"], ["53317/udp", "53317/tcp"])
+        self.assertIn(["--get-zone-of-interface=wlan0"], self.calls())
+
+    def test_open_ports_are_not_blocked(self):
+        self.fw(zone="FedoraWorkstation", open=["53317/udp", "53317/tcp", "5353/udp"])
+        status = mod.check_firewall(53317)
+        self.assertFalse(status["blocked"])
+        self.assertEqual(status["missing"], [])
+
+    def test_trusted_zone_needs_no_rule(self):
+        self.fw(zone="trusted", target="ACCEPT")
+        status = mod.check_firewall(53317)
+        self.assertFalse(status["blocked"])
+        self.assertFalse(any(any(a.startswith("--query-port") for a in c) for c in self.calls()))
+
+    def test_service_ports_count_as_open(self):
+        self.fw(zone="home", services={"mdns": ["5353/udp"], "localsend": ["53317/tcp", "53317/udp"]})
+        status = mod.check_firewall(53317)
+        self.assertFalse(status["blocked"], status)
+        self.assertEqual(status["missing"], [])
+
+    def test_missing_mdns_alone_does_not_warn(self):
+        self.fw(zone="home", open=["53317/udp", "53317/tcp"])
+        status = mod.check_firewall(53317)
+        self.assertFalse(status["blocked"])
+        self.assertEqual(status["missing"], ["5353/udp"])
+
+    def test_moved_https_port_is_checked(self):
+        self.fw(zone="public", open=["53317/udp", "53317/tcp", "5353/udp"])
+        status = mod.check_firewall(53318)
+        self.assertTrue(status["blocked"])
+        self.assertEqual(status["missing"], ["53318/tcp"])
+
+    def test_ufw_is_reported_as_unknown(self):
+        self.fw(running=False)
+        mod.UFW_CONF.write_text("# /etc/ufw/ufw.conf\nENABLED=yes\nLOGLEVEL=low\n")
+        status = mod.check_firewall(53317)
+        self.assertEqual(status["tool"], "ufw")
+        self.assertFalse(status["known"])
+        self.assertFalse(status["blocked"])
+        self.assertEqual(mod.firewall_fix_command(status),
+                         [["pkexec", "sh", "-c", "ufw allow 53317/udp && ufw allow 53317/tcp && ufw allow 5353/udp"]])
+
+    def test_no_firewall(self):
+        self.fw(running=False)
+        mod.UFW_CONF.write_text("ENABLED=no\n")
+        status = mod.check_firewall(53317)
+        self.assertEqual(status["tool"], "")
+        self.assertFalse(status["blocked"])
+
+    def _state(self):
+        return mod.AppState(
+            {"alias": "t", "port": 53317, "download_dir": str(self.dir), "pin": None,
+             "fingerprint": "f" * 64, "favorites": [], "auto_accept_favorites": False},
+            {"alias": "t", "version": mod.APP_VERSION, "deviceModel": "Linux", "deviceType": "desktop",
+             "fingerprint": "f" * 64, "port": 53317, "protocol": "https", "download": False},
+        )
+
+    def _wait_fixed(self, state):
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            with state.lock:
+                if not state.firewall.get("fixing"):
+                    return dict(state.firewall)
+            time.sleep(0.05)
+        self.fail("Allow never finished")
+
+    def test_allow_opens_the_missing_ports(self):
+        self.fw(zone="public", open=["5353/udp"])
+        state = self._state()
+        mod.refresh_firewall(state)
+        self.assertTrue(state.snapshot()["firewall"]["blocked"])
+        result = mod.dispatch(state, {"method": "firewall-allow"}, None)
+        self.assertTrue(result["ok"] and result["started"], result)
+        status = self._wait_fixed(state)
+        self.assertFalse(status["blocked"], status)
+        self.assertEqual(status.get("error", ""), "")
+        self.assertIn(["--permanent", "--zone=public", "--add-port=53317/udp", "--add-port=53317/tcp"], self.calls())
+        self.assertIn(["--reload"], self.calls())
+
+    def test_refused_allow_keeps_the_warning(self):
+        self.fw(zone="public", open=["5353/udp"], refuse=True)
+        state = self._state()
+        mod.refresh_firewall(state)
+        mod.dispatch(state, {"method": "firewall-allow"}, None)
+        status = self._wait_fixed(state)
+        self.assertTrue(status["blocked"])
+        self.assertIn("not changed", status["error"])
+        self.assertNotIn(["--reload"], self.calls())
+
+    def test_nothing_to_allow(self):
+        self.fw(zone="home", open=["53317/udp", "53317/tcp", "5353/udp"])
+        state = self._state()
+        mod.refresh_firewall(state)
+        result = mod.dispatch(state, {"method": "firewall-allow"}, None)
+        self.assertFalse(result["started"])
+
+
 class VersionTests(unittest.TestCase):
     def test_daemon_version_matches_the_package(self):
         meta = json.loads((ROOT / "plasmoid" / "io.github.localsend.plasmoid" / "metadata.json").read_text())

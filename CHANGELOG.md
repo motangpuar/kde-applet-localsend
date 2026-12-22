@@ -6,8 +6,14 @@ archive name in the release assets.
 ## 0.4.0 - 2026-12-22
 
 Plasma-native release. The popup is built only from Plasma and Kirigami components, so it takes the
-look of whatever Plasma theme is active. Sends now wait for the other person to accept, and Cancel
-works on every running transfer again.
+look of whatever Plasma theme is active. It warns when the firewall hides this PC, sends now wait for
+the other person to accept, and Cancel works on every running transfer again.
+
+### Added
+
+- The Devices tab warns when firewalld blocks LocalSend in the zone of the current network. **Allow…** opens the missing ports after the admin password prompt; **Firewall Settings** opens the System Settings page.
+- With ufw on, the popup shows a hint while no device is found, since ufw rules are readable by root only.
+- `localsendctl firewall-check` and `firewall-allow`.
 
 ### Changed
 
