@@ -12,8 +12,9 @@ Session ledger for the LocalSend Plasma applet. Newest round first; keep entries
 - Firewall: daemon reads firewalld per zone of the default-route interface (about 1.7 s per check, background thread); trusted zone target ACCEPT counts as open; service ports count as open.
 - Allow runs firewall-cmd --permanent --add-port for the missing rules plus --reload, or pkexec ufw allow; polkit asks for the password.
 - Allow publishes the new check and fixing=false together; clearing fixing first showed the old warning with Allow enabled.
-- Release workflow run 51051055194 and CI 51051048802 green; asset io.github.localsend.plasmoid-0.4.0.plasmoid (44087 bytes, 18 entries) matches SHA256SUMS 08cab6a00fd337a7f5ab63debbaae8e80e8a0a9a6c761eeb5b4ea550ea0b8969.
-- Release body set with gh release edit --notes-file: changelog section, install steps, firewall link, preview image.
+- Re-release: release run 51056064621 and CI 51056017259 green; asset io.github.localsend.plasmoid-0.4.0.plasmoid (47394 bytes) matches SHA256SUMS d5a89015214b5faf9b8329dbd65545c1997b28e4634a9652400fbce5f70059a3; tag v0.4.0 at 8d3873c.
+- Release body set with gh release edit --notes-file: changelog section with Added, install steps, firewall link, preview and firewall images.
+- Live host runs this build: daemon 0.4.0, firewall zone FedoraWorkstation, not blocked, journal clean.
 
 ## Plasma-native popup (feat/kde-design, merged 2026-12-22, installed on the host)
 - FullRepresentation rebuilt on PlasmaExtras.Representation, PlasmoidHeading, ExpandableListItem, ListSectionHeader, PlaceholderMessage, Kirigami.InlineMessage.
