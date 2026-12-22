@@ -11,13 +11,13 @@ bullets, because the store renders it without a Markdown parser.
 | Summary | Send and receive files on your local network from the Plasma panel |
 | Category | Plasma 6 Applets |
 | License | MIT |
-| Version | 0.3.1 |
+| Version | 0.4.0 |
 | Homepage | https://github.com/motangpuar/kde-applet-localsend |
 | Source code | https://github.com/motangpuar/kde-applet-localsend |
 | Changelog | https://github.com/motangpuar/kde-applet-localsend/blob/main/CHANGELOG.md |
 | Release asset | https://github.com/motangpuar/kde-applet-localsend/releases/latest |
-| Download file | io.github.localsend.plasmoid-0.3.1.plasmoid |
-| Preview | docs/icon-preview.png, plus two popup screenshots |
+| Download file | io.github.localsend.plasmoid-0.4.0.plasmoid |
+| Preview | docs/popup-devices.png, docs/popup-recent.png, docs/popup-themes.png, docs/icon-preview.png |
 
 ## Description
 
@@ -33,14 +33,14 @@ What it does
 - Receives transfers over HTTPS with the same certificate and PIN rules as the reference
   implementation. Incoming files land in ~/Downloads/LocalSend, or the directory you configure.
 - Keeps a transfer history with direction, peer, size, duration and average rate, grouped by day.
-  Click a file to open it, right click for Open File or Open File Location with the file selected in
-  Dolphin.
+  Click a file to open it, right click for Open or Show in Folder with the file selected in Dolphin.
 - Shows the device count in the panel, and reports new prompts through a desktop notification and a
   tray badge. Accept or decline straight from the notification.
 - Queues outgoing transfers, so a second send waits for the first instead of competing for the link.
   Retry a failed transfer with one click and only the files that failed are sent again.
 - Picks up devices over mDNS as well as the LocalSend announcement, which keeps the list working on
   networks that drop multicast announcements.
+- Draws the popup with Plasma's own components, so it follows the active Plasma theme, light or dark.
 - Uses the packaged icon, any icon installed on the system through the icon picker, or an SVG or PNG
   of your own.
 
@@ -55,7 +55,8 @@ How it works
   ~/.config/localsendd, so uninstalling the plasmoid removes the whole install.
 - Scripts: localsendctl answers with JSON for state, peers, send, respond, cancel, history, scan and
   favorites if you would rather drive transfers from a shell.
-- Requirements: Plasma 6, python3, and free UDP multicast plus TCP port 53317 on the local network.
+- Requirements: Plasma 6, python3 3.11 or newer, and a firewall that lets UDP and TCP port 53317 and
+  UDP port 5353 through on the local network.
 
 Privacy
 
