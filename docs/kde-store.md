@@ -40,6 +40,8 @@ What it does
   Retry a failed transfer with one click and only the files that failed are sent again.
 - Picks up devices over mDNS as well as the LocalSend announcement, which keeps the list working on
   networks that drop multicast announcements.
+- Warns when the firewall blocks LocalSend on the current network, and opens the ports with one click
+  after the administrator password prompt.
 - Draws the popup with Plasma's own components, so it follows the active Plasma theme, light or dark.
 - Uses the packaged icon, any icon installed on the system through the icon picker, or an SVG or PNG
   of your own.

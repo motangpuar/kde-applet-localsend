@@ -22,10 +22,11 @@ D-Bus, no systemd, no compiler at run time.
   `LOCALSENDD_DISCOVERY_PORT=<n>` scopes announcements to one socket, `LOCALSENDD_GUARD_NAME=<n>`
   renames the abstract single-instance socket. Needed because the suite shares the network namespace
   with the live daemon and `SO_REUSEPORT` load-balances multicast between local sockets.
+  `LOCALSENDD_FIREWALL=0` skips the firewall check thread.
 
 ## Commands
 - build/stage: `make backend` (`py_compile` + copy into `contents/backend/`)
-- test: `make test` (31 unittest cases; hermetic dirs, discovery off, real TLS loopback)
+- test: `make test` (42 unittest cases; hermetic dirs, discovery off, real TLS loopback)
 - render: `scripts/render-popup.sh [out-dir] [theme...]` (PNG per view per Plasma theme, offscreen, 2x;
   reads host themes under `/run/host/usr/share` in the container)
 - QML test: `make test-qml` (`qmltestrunner` offscreen on `tests/qml`: accessible names, model reuse;
@@ -71,3 +72,6 @@ D-Bus, no systemd, no compiler at run time.
   PlasmaExtras or Kirigami, or the theme cannot draw it.
 - `scripts/install.sh` finds a working host runner itself (`scripts/host.sh`); run
   `restart-plasma.sh` through the runner it prints.
+- Firewall: the daemon only reads firewalld/ufw (`check_firewall`). It changes rules only from the
+  `firewall-allow` request, which the popup sends when the user presses Allow; polkit asks for the
+  password. Never open ports on start or on a timer.

@@ -249,6 +249,8 @@ magick montage breeze-light-devices.png breeze-dark-recent.png -tile 2x1 -geomet
     -background none ../../docs/popup-preview.png
 magick breeze-light-devices.png -strip ../../docs/popup-devices.png
 magick breeze-dark-recent.png -strip ../../docs/popup-recent.png
+magick montage breeze-light-firewall.png breeze-dark-firewall.png -tile 2x1 -geometry +24+0 \
+    -background none -strip ../../docs/popup-firewall.png
 magick montage {breeze-light,oxygen,Sweet,WhiteSur-dark,ChromeOS}-devices.png -tile 5x1 \
     -geometry 432x504+12+0 -background none -strip -colors 256 PNG8:../../docs/popup-themes.png
 ```
