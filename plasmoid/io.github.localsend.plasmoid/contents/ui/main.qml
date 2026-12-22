@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.plasmoid
 import org.kde.plasma.plasma5support as P5Support
+import "Snapshot.js" as Snapshot
 
 PlasmoidItem {
     id: root
@@ -194,12 +195,7 @@ PlasmoidItem {
                 root.daemonDown(String(snapshot.error || i18n("daemon unavailable")))
                 return
             }
-            root.daemon = snapshot.daemon || ({})
-            root.peers = snapshot.peers || []
-            root.prompts = snapshot.prompts || []
-            root.sessions = snapshot.sessions || []
-            root.history = snapshot.history || []
-            root.favorites = snapshot.favorites || []
+            root.applySnapshot(snapshot)
             root.autoAccept = snapshot.autoAcceptFavorites === true
             if (!root.daemonUp) {
                 console.info("localsend: daemon up", root.daemon.alias || "", "port", root.daemon.port,
@@ -214,6 +210,18 @@ PlasmoidItem {
             root.daemonDown(err.length > 0 ? err
                             : ("cannot run " + root.ctl + " (exit " + data.exitCode + ")"))
         })
+    }
+
+    /// JSON text of each field as last applied, keyed by property name.
+    property var shownSnapshot: ({})
+
+    /// The poll lands every 2 s. Replacing a list model's array rebuilds every visible row (hover,
+    /// focus and per-row state go with it), so only fields whose JSON changed are assigned.
+    function applySnapshot(snapshot) {
+        const changed = Snapshot.changedFields(root.shownSnapshot, snapshot)
+        for (const key in changed) {
+            root[key] = changed[key]
+        }
     }
 
     function daemonDown(reason) {
@@ -419,9 +427,7 @@ PlasmoidItem {
         }
         root.announcedPrompts = ({})
         root.announcedSessions = ({})
-        root.prompts = []
-        root.sessions = []
-        root.peers = []
+        root.applySnapshot({ "daemon": root.daemon, "favorites": root.favorites, "history": root.history })
         root.daemonUp = false
         root.lastError = ""
         exec.run("sh " + q(root.managePath) + " disable", null, null)

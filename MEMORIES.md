@@ -3,6 +3,33 @@
 Session ledger for the LocalSend Plasma applet. Newest round first; keep entries short and factual.
 
 ## Current Status
+## Plasma-native popup (feat/kde-design, merged 2026-12-22, installed on the host)
+- FullRepresentation rebuilt on PlasmaExtras.Representation, PlasmoidHeading, ExpandableListItem, ListSectionHeader, PlaceholderMessage, Kirigami.InlineMessage.
+- Apple build kept on feat/apple-design (worktree ../kde-applet-localsend-apple-design) for comparison.
+- Render harness: `KIRIGAMI_FORCE_STYLE=Plasma` gives black text; `QT_QUICK_CONTROLS_STYLE=org.kde.desktop` plus the theme colors in kdeglobals matches plasmashell.
+- ScrollView `contentWidth: availableWidth` caused an implicitWidth binding loop in plasmashell; removed.
+- Placeholder height uses Math.floor: the layout rounds 459.9999 to 460 and showed a scroll bar.
+- ExpandableListItem.index is a plain property: set it from the `model` role, do not redeclare it.
+- Checks: test-qml 14/14 (Stop and Dismiss clicks reach cancelSession), qmllint 0, journal clean after install.
+- Open: a human click on Stop during a real transfer; the 15 s sender timeout is fixed in fix/sender-wait.
+
+## KDE design, steps 1 and 2 (feat/kde-design, merged 2026-12-22)
+
+- Audit against the news curator's KDE rules found 11 gaps; this branch does the first two.
+- Poll: `main.qml` assigned `peers`, `sessions`, `history`, `prompts` new arrays every 2 s. An offscreen
+  `ListView` rebuilt all 16 visible rows per swap (scroll kept). `Snapshot.changedFields` compares
+  JSON per field; the switch-off reset goes through `applySnapshot` too, or the cache goes stale.
+  Sessions still change every poll while a transfer runs (`bytesDone`), so those rows still rebuild.
+- Six popup buttons and the settings reset button got `text` + `display: IconOnly`; the star names the
+  device ("Trust Phone").
+- `tests/qml/tst_popup.qml`: 9 cases, real `FullRepresentation` with a stub `applet`. Fails 6 of 9 on
+  `main`'s buttons with an always-assign snapshot. Container has `qmltestrunner`, Kirigami and Plasma
+  components; `console` needs `QT_FORCE_STDERR_LOGGING=1`.
+- `fix/cancel-button` also edits the cancel button and adds `## Unreleased` to CHANGELOG: expect a
+  conflict in both when the second branch merges.
+- Next: keyboard handling, one status surface (InlineMessage), PlaceholderMessage, theme colours,
+  Auto-accept to settings, confirm on Clear history, i18np.
+
 ## Host runner for install (fix/install-host, merged 2026-12-22)
 - This container's distrobox-host-exec is a symlink to an xdg-open portal shim: runs nothing, exits 0.
 - scripts/host.sh accepts a runner only if it prints host-ok from the host; host-spawn -no-pty comes first.

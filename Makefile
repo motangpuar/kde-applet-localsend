@@ -4,13 +4,21 @@ PACKAGE  := $(PLASMOID)/contents/backend
 PYTHON   ?= python3
 
 .DEFAULT_GOAL := help
-.PHONY: help test lint backend package ci install uninstall verify run ctl clean
+.PHONY: help test test-qml lint backend package ci install uninstall verify run ctl clean
 
 help: ## list targets
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
 
 test: ## unit + protocol tests (hermetic, no network)
 	$(PYTHON) -m unittest discover -s python/tests -t python/tests
+
+QMLTEST ?= $(firstword $(wildcard /usr/lib/qt6/bin/qmltestrunner /usr/lib64/qt6/bin/qmltestrunner) $(shell command -v qmltestrunner))
+
+test-qml: ## popup tests: accessible names, model reuse (skipped without qmltestrunner + Plasma components)
+	@if [ -n "$(QMLTEST)" ] && [ -d /usr/lib/qt6/qml/org/kde/plasma/components ]; then \
+		QT_FORCE_STDERR_LOGGING=1 QT_QPA_PLATFORM=offscreen timeout 60 $(QMLTEST) -input tests/qml 2>&1 \
+			| grep -E '^(FAIL|   Loc|Totals)'; exit $${PIPESTATUS[0]}; \
+	else echo "test-qml skipped: qmltestrunner or the Plasma components are not installed"; fi
 
 lint: ## byte-compile the backend and tests
 	$(PYTHON) -m py_compile python/localsendd python/localsendctl
@@ -24,7 +32,7 @@ backend: lint ## stage the backend into the plasmoid package
 package: ## build the distributable .plasmoid archive into build/
 	./scripts/package.sh
 
-ci: lint test package ## exactly what GitHub Actions runs before a release
+ci: lint test test-qml package ## exactly what GitHub Actions runs before a release
 
 install: ## stage + install the plasmoid for the current user
 	./scripts/install.sh

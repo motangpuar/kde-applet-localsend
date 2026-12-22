@@ -70,6 +70,7 @@ Item {
             }
 
             QQC2.ToolButton {
+                text: i18n("Use the default icon")
                 icon.name: "edit-reset"
                 enabled: page.customised
                 display: QQC2.AbstractButton.IconOnly
@@ -77,7 +78,7 @@ Item {
                     page.cfg_iconName = ""
                     page.cfg_iconPath = ""
                 }
-                QQC2.ToolTip.text: i18n("Use the default icon")
+                QQC2.ToolTip.text: text
                 QQC2.ToolTip.visible: hovered
                 QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
             }

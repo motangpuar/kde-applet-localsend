@@ -26,6 +26,10 @@ D-Bus, no systemd, no compiler at run time.
 ## Commands
 - build/stage: `make backend` (`py_compile` + copy into `contents/backend/`)
 - test: `make test` (31 unittest cases; hermetic dirs, discovery off, real TLS loopback)
+- render: `scripts/render-popup.sh [out-dir] [theme...]` (PNG per view per Plasma theme, offscreen, 2x;
+  reads host themes under `/run/host/usr/share` in the container)
+- QML test: `make test-qml` (`qmltestrunner` offscreen on `tests/qml`: accessible names, model reuse;
+  skipped without the Plasma components, so GitHub CI does not run it)
 - lint: `make lint` (`py_compile` + `compileall`); `sh -n` on every script under `scripts/` and
   `contents/backend/manage.sh`
 - install: `./scripts/install.sh` (checks python3 ≥ 3.11, stages the backend, `kpackagetool6 --upgrade`)
@@ -54,6 +58,16 @@ D-Bus, no systemd, no compiler at run time.
   `manage.sh query-enabled` on every widget load — never trust `Plasmoid.configuration` alone.
   Do not stop the daemon from `Component.onDestruction` — that races a restarted
   plasmashell and kills the daemon it just attached to.
+- The 2 s poll goes through `applySnapshot` and `Snapshot.js`: a field is assigned only when its
+  JSON changed. Replacing a list model's array rebuilds every visible row, so never assign the
+  snapshot fields directly.
+- An icon-only button sets `text` (its accessible name) and `display: IconOnly`; the tooltip shows
+  `text`. `tests/qml/tst_popup.qml` fails on a visible button with an icon and no text.
 - Control plane `python/localsendd` (`serve_control`): one newline-delimited JSON request/response per connection on
   `$XDG_RUNTIME_DIR/localsend-applet/control.sock`; `localsendctl` prints the response so QML only
   parses stdout. No session bus anywhere in the stack.
+- The popup uses Plasma components only: no custom colours, radii, shadows or font sizes in
+  `FullRepresentation.qml`; spacing from `Kirigami.Units`. A new control comes from PlasmaComponents3,
+  PlasmaExtras or Kirigami, or the theme cannot draw it.
+- `scripts/install.sh` finds a working host runner itself (`scripts/host.sh`); run
+  `restart-plasma.sh` through the runner it prints.
