@@ -28,6 +28,8 @@ USAGE:
   localsendctl favorite <peer-id> <on|off>
   localsendctl auto-accept <on|off>       # trust favorites without prompting
   localsendctl scan                       # force a discovery round now
+  localsendctl firewall-check             # read whether the firewall lets LocalSend through
+  localsendctl firewall-allow             # open the ports (asks for the admin password)
   localsendctl shutdown                   # stop the daemon
   localsendctl wait-ready [timeout-ms]    # block until daemon answers
 """
@@ -113,6 +115,10 @@ def main(argv: list[str]) -> int:
         payload = {"method": "auto-accept", "enabled": on_off(args[1])}
     elif cmd == "scan":
         payload = {"method": "scan"}
+    elif cmd == "firewall-check":
+        payload = {"method": "firewall-check"}
+    elif cmd == "firewall-allow":
+        payload = {"method": "firewall-allow"}
     elif cmd == "shutdown":
         payload = {"method": "shutdown"}
     elif cmd == "ping":
