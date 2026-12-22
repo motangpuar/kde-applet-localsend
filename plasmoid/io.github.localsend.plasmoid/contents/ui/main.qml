@@ -3,6 +3,7 @@ import QtCore
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import org.kde.kcmutils as KCMUtils
 import org.kde.plasma.plasmoid
 import org.kde.plasma.plasma5support as P5Support
 import "Snapshot.js" as Snapshot
@@ -44,6 +45,8 @@ PlasmoidItem {
     property var prompts: []
     property var sessions: []
     property var history: []
+    /// The daemon's last firewall check: tool, zone, blocked, missing rules, fixing, error.
+    property var firewall: ({})
     property bool autoAccept: false
     /// Master switch. Off stops the daemon itself: nothing is announced, nothing is received,
     /// and a peer that cached our address gets no answer at all.
@@ -431,6 +434,16 @@ PlasmoidItem {
         root.daemonUp = false
         root.lastError = ""
         exec.run("sh " + q(root.managePath) + " disable", null, null)
+    }
+
+    /// Opens the missing ports. The daemon runs firewall-cmd (or pkexec ufw), so Plasma's polkit
+    /// dialog asks for the admin password; the next poll shows the result.
+    function allowFirewall() {
+        runCtl(["firewall-allow"], () => root.refresh(), () => root.refresh())
+    }
+
+    function openFirewallSettings() {
+        KCMUtils.KCMLauncher.openSystemSettings("kcm_firewall")
     }
 
     function clearHistory() {

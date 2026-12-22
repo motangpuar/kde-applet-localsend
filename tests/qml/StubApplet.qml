@@ -22,6 +22,7 @@ QtObject {
     property var sessions: []
     property var history: []
     property var favorites: []
+    property var firewall: ({})
     property var shownSnapshot: ({})
     property int peersAssigned: 0
     onPeersChanged: peersAssigned++
@@ -62,6 +63,8 @@ QtObject {
     function revealPaths(p) { log("revealPaths", p.length) }
     function retrySession(id) { log("retry", id) }
     function cancelSession(id) { log("cancel", id) }
+    function allowFirewall() { log("allowFirewall") }
+    function openFirewallSettings() { log("openFirewallSettings") }
     function clearHistory() { log("clearHistory") }
     function respond(id, accept) { log("respond", id + "=" + accept) }
     function setNetworkEnabled(on) { log("setNetworkEnabled", on); networkEnabled = on }

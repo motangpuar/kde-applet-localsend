@@ -57,6 +57,7 @@ Item {
             applet.networkEnabled = true
             applet.daemonUp = true
             applet.calls = []
+            applet.firewall = ({})
             applet.shownSnapshot = ({})
             applet.applySnapshot(scene.snapshot())
             wait(50)
@@ -131,6 +132,53 @@ Item {
             const dismiss = iconButtons().find(b => b.text === "Dismiss")
             mouseClick(dismiss)
             verify(applet.calls.indexOf("cancel:s1") >= 0, "calls: " + applet.calls)
+        }
+
+        function blocked() {
+            return { "tool": "firewalld", "zone": "public", "known": true, "blocked": true,
+                     "missing": ["53317/udp", "53317/tcp"], "settings": true }
+        }
+
+        function test_firewallWarningShowsWhenBlocked() {
+            applet.firewall = blocked()
+            wait(50)
+            const message = find("firewallMessage")
+            verify(message.visible, "no warning for a blocked firewall")
+            verify(message.text.indexOf("public") >= 0, message.text)
+            message.actions[0].trigger()
+            message.actions[1].trigger()
+            compare(applet.calls.filter(c => c.indexOf("Firewall") >= 0), ["allowFirewall", "openFirewallSettings"])
+        }
+
+        function test_firewallWarningHiddenWhenOpen() {
+            applet.firewall = { "tool": "firewalld", "zone": "FedoraWorkstation", "known": true,
+                                "blocked": false, "missing": [], "settings": true }
+            wait(50)
+            verify(!find("firewallMessage").visible, "warning shown for an open firewall")
+        }
+
+        function test_firewallFixInProgressDisablesAllow() {
+            const fw = blocked()
+            fw.fixing = true
+            applet.firewall = fw
+            wait(50)
+            const message = find("firewallMessage")
+            verify(message.text.indexOf("password") >= 0, message.text)
+            verify(!message.actions[0].enabled, "Allow stays enabled while waiting for approval")
+        }
+
+        function test_ufwHintOnlyWithoutDevices() {
+            applet.firewall = { "tool": "ufw", "known": false, "blocked": false,
+                                "missing": ["53317/udp", "53317/tcp", "5353/udp"], "settings": false }
+            wait(50)
+            verify(!find("firewallMessage").visible, "ufw hint shown while devices are found")
+            const empty = scene.snapshot()
+            empty.peers = []
+            applet.applySnapshot(empty)
+            wait(50)
+            const message = find("firewallMessage")
+            verify(message.visible, "no ufw hint with an empty device list")
+            verify(!message.actions[1].visible, "settings action shown without the Firewall page")
         }
 
         function test_deviceSendAndTrustActions() {
