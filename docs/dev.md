@@ -236,6 +236,25 @@ Checks that work without eyes: corner alpha zero at every size, trim bbox inside
 in the left and right halves, and 180 degree rotation RMSE near zero. The mark is an up arrow next to
 a down arrow, so it is point-symmetric; a horizontal flip is the wrong symmetry test.
 
+## Screenshots
+
+`docs/popup-*.png` come from `scripts/render-popup.sh`, which loads the real popup with the sample data
+in `tests/render/RenderPopup.qml` under any installed Plasma theme. Keep personal names and file names
+out of that sample data: the pictures are public.
+
+```bash
+./scripts/render-popup.sh build/shots breeze-light breeze-dark oxygen Sweet WhiteSur-dark ChromeOS
+cd build/shots
+magick montage breeze-light-devices.png breeze-dark-recent.png -tile 2x1 -geometry +24+0 \
+    -background none ../../docs/popup-preview.png
+magick breeze-light-devices.png -strip ../../docs/popup-devices.png
+magick breeze-dark-recent.png -strip ../../docs/popup-recent.png
+magick montage {breeze-light,oxygen,Sweet,WhiteSur-dark,ChromeOS}-devices.png -tile 5x1 \
+    -geometry 432x504+12+0 -background none -strip -colors 256 PNG8:../../docs/popup-themes.png
+```
+
+The renders run offscreen, so they have no blur behind the popup.
+
 ## Verified with
 
 KDE Plasma 6 on Wayland, Python 3.14, Android LocalSend (`Hot Mushroom`): discovery, phone to PC and

@@ -9,16 +9,19 @@ LocalSend apps already on your network.
 - Plasma 6 and `python3` 3.11 or newer. Nothing else.
 - Everything the widget creates lives in your home directory, so removing the widget removes it all.
 
-![Icon at panel and dialog sizes](docs/icon-preview.png)
+![The popup in Breeze light, Devices tab, and Breeze dark, Recent tab](docs/popup-preview.png)
 
 ## Install
 
 From a release archive:
 
 ```bash
-kpackagetool6 --type Plasma/Applet --install io.github.localsend.plasmoid-0.3.1.plasmoid
-kpackagetool6 --type Plasma/Applet --upgrade io.github.localsend.plasmoid-0.3.1.plasmoid   # later versions
+kpackagetool6 --type Plasma/Applet --install io.github.localsend.plasmoid-0.4.0.plasmoid
+kpackagetool6 --type Plasma/Applet --upgrade io.github.localsend.plasmoid-0.4.0.plasmoid   # later versions
 ```
+
+Without a terminal: right click the panel, **Add Widgets**, **Get New Widgets**, **Install Widget From
+Local File**, and pick the `.plasmoid` file. Plasma does not need a restart for a first install.
 
 From a clone:
 
@@ -33,25 +36,53 @@ Then right click the panel or desktop, **Add Widgets**, and pick **LocalSend**. 
 ./scripts/uninstall.sh --purge    # remove those too
 ```
 
+### Firewall
+
+Other devices find this PC through UDP port 53317 and mDNS on UDP port 5353, and send files to TCP
+port 53317. A firewall that blocks these ports hides the PC from phones, even when the PC can still
+see them. The widget does not change firewall rules: that needs an administrator password, and the
+right rule depends on the network you are on.
+
+| Firewall | Allow LocalSend |
+|---|---|
+| firewalld (Fedora, openSUSE) | `sudo firewall-cmd --permanent --add-port=53317/tcp --add-port=53317/udp --add-service=mdns`, then `sudo firewall-cmd --reload` |
+| ufw (Ubuntu, Linux Mint), when enabled | `sudo ufw allow 53317` and `sudo ufw allow 5353/udp` |
+| Plasma | System Settings, **Firewall**, add rules for the same ports |
+
+- Fedora Workstation's default zone already allows ports 1025 to 65535, so it needs no change.
+- firewalld keeps rules per zone. If your Wi-Fi uses another zone (`firewall-cmd --get-active-zones`),
+  add `--zone=<name>` to the commands.
+- If the official LocalSend app runs on the same PC, the widget takes the next free TCP port, 53318 or
+  higher. `ctl state` shows it; allow that port as well.
+
 ## Use
 
 | Task | How |
 |---|---|
-| See devices on the network | open the popup; the list refreshes on its own and the header shows the count |
-| Send files | **Send…** on a device row, pick one or more files, confirm on the other device |
+| See devices on the network | open the popup, **Devices** tab; the list refreshes on its own |
+| Send files | **Send Files…** on a device row and pick one or more files, or drop files on the row; the other device confirms |
 | Receive files | **Accept** on the notification or in the popup; files land in `~/Downloads/LocalSend` |
-| Open the download folder | folder button in the popup header |
-| Never prompt for your own phone | ★ on its row, then enable auto accept for trusted devices |
-| Force a discovery round | refresh button in the popup header, it announces and queries mDNS |
+| Open the download folder | folder button at the bottom right of the popup |
+| Never prompt for your own phone | expand its row, **Trust This Device**, then turn on **Accept from trusted devices** at the bottom |
+| Force a discovery round | refresh button in the popup header; it announces and queries mDNS |
 | Devices missing from the list | the daemon also browses mDNS, which survives networks that drop announcements |
-| Send while another transfer runs | it waits in the queue; cancel it from the active list before it starts |
-| Retry a failed transfer | refresh button on the active row, only the files that failed are sent again |
-| Review transfers | *History* tab, grouped by day; keeps 90 days and at most 200 transfers |
-| Open a received file | click its row in the History tab |
-| Open the containing folder | right click a row, **Open File Location**, the file is pre-selected in Dolphin |
-| Turn the backend off | master switch in the popup footer; the daemon stops, the widget stays |
+| Send while another transfer runs | it waits in the queue under **Transfers** |
+| Stop a transfer | stop button on its row; a send still waiting for the other side to accept stops at once |
+| Retry a failed transfer | retry button on the failed row; only the files that failed are sent again |
+| Review transfers | **Recent** tab, grouped by day; keeps 90 days and at most 200 transfers |
+| Open a received file | click its row in the Recent tab |
+| Open the containing folder | right click a row, **Show in Folder**; the file is preselected in Dolphin |
+| Clear the history | clear button in the header of the Recent tab, then confirm |
+| Turn the backend off | **LocalSend** switch in the popup header; the daemon stops, the widget stays |
 | Change the tray icon | widget settings, General tab: pick any installed icon, or load your own SVG or PNG |
 | Silence notifications | widget settings, General tab |
+
+The popup uses Plasma's own components, so it takes the look of the active Plasma theme. From left:
+Breeze, Oxygen, Sweet, WhiteSur dark, ChromeOS.
+
+![The Devices tab under five Plasma themes](docs/popup-themes.png)
+
+![Icon at panel and dialog sizes](docs/icon-preview.png)
 
 The tray icon shows a badge while transfers run and a spinner while the backend starts.
 
@@ -94,7 +125,7 @@ the JSON shapes are in [docs/dev.md](docs/dev.md#control-plane).
 | Widget greyed out, no devices | `$LS ctl state`; is the master switch on (`$LS query-enabled`)? |
 | Backend will not start | read `~/.cache/localsend-applet/daemon.log`, then `$LS restart` |
 | Duplicate daemons | `pgrep -af bin/localsendd`; the guards log why a second one exits |
-| Phone cannot see the PC | same network? multicast allowed? firewall open on 53317 udp and tcp? |
+| Phone cannot see the PC | same network? multicast allowed? see [Firewall](#firewall) |
 | Transfer refused | the sender needs a PIN, or the prompt expired after 5 minutes |
 | Start over | `./scripts/uninstall.sh --purge`, then install again |
 
