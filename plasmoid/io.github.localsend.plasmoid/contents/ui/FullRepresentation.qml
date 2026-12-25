@@ -338,21 +338,24 @@ PlasmaExtras.Representation {
                 }
 
                 // ---- firewall ----
-                // firewalld answers exactly, per network zone. ufw keeps its rules root-only, so the
-                // hint for ufw shows only while no device is found.
+                // ufw keeps its rules root-only, so show its hint only while no device is found.
                 Kirigami.InlineMessage {
                     id: firewallMessage
                     objectName: "firewallMessage"
                     readonly property var fw: applet.firewall || ({})
                     readonly property bool ufwHint: fw.tool === "ufw" && full.orderedPeers.length === 0
+                    readonly property string warningKey: fw.blocked === true
+                        ? fw.zone + ":" + (fw.missing || []).join(",") : ufwHint ? "ufw" : ""
                     Layout.fillWidth: true
                     Layout.margins: Kirigami.Units.smallSpacing
-                    visible: full.running && full.onDevices && (fw.blocked === true || ufwHint)
+                    showCloseButton: !fw.fixing
+                    // Kirigami closes by assigning visible = false. Restore the binding only for a new warning.
+                    onWarningKeyChanged: visible = Qt.binding(() => full.running && full.onDevices && warningKey !== "")
                     type: fw.blocked === true ? Kirigami.MessageType.Warning : Kirigami.MessageType.Information
                     text: fw.fixing ? i18n("Waiting for the administrator password…")
                         : String(fw.error || "").length > 0 ? fw.error
                         : fw.blocked === true
-                            ? i18n("The firewall blocks LocalSend on this network (zone %1). Other devices cannot see this PC or send to it.", fw.zone)
+                            ? i18n("The firewall in zone %1 may prevent other devices from finding this PC or sending files to it.", fw.zone)
                             : i18n("The ufw firewall is on. If other devices cannot find this PC, allow %1.", (fw.missing || []).join(", "))
                     actions: [
                         Kirigami.Action {

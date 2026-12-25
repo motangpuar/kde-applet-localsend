@@ -1194,14 +1194,23 @@ if "get-zone-of-interface" in opts:
     print(conf.get("zone", "public")); sys.exit(0)
 if "--get-default-zone" in args:
     print(conf.get("zone", "public")); sys.exit(0)
-if "--get-target" in args:
-    print(conf.get("target", "default")); sys.exit(0)
-if "query-port" in opts:
-    sys.exit(0 if opts["query-port"] in conf.get("open", []) else 1)
-if "--list-services" in args:
-    print(" ".join(conf.get("services", {}))); sys.exit(0)
+zones = {conf.get("zone", "public"): conf, **conf.get("other_zones", {})}
+if "--list-all-zones" in args:
+    if conf.get("unreadable"):
+        sys.exit(1)
+    for zone, data in zones.items():
+        print(zone + data.get("suffix", " (active)"))
+        print("  target:", data.get("target", "default"))
+        print("  sources:", data.get("sources", ""))
+        print("  services:", " ".join(data.get("services", {})))
+        print("  ports:", " ".join(data.get("open", [])))
+        print("  rich rules:")
+        for rule in data.get("rich", []):
+            print("\t" + rule)
+    sys.exit(0)
 if "info-service" in opts:
-    print(opts["info-service"]); print("  ports: " + " ".join(conf.get("services", {}).get(opts["info-service"], [])))
+    services = {k: v for data in zones.values() for k, v in data.get("services", {}).items()}
+    print(opts["info-service"]); print("  ports: " + " ".join(services.get(opts["info-service"], [])))
     sys.exit(0)
 if "--permanent" in args and any(a.startswith("--add-port=") for a in args):
     if conf.get("refuse"):
@@ -1270,7 +1279,61 @@ class FirewallTests(unittest.TestCase):
         self.fw(zone="trusted", target="ACCEPT")
         status = mod.check_firewall(53317)
         self.assertFalse(status["blocked"])
-        self.assertFalse(any(any(a.startswith("--query-port") for a in c) for c in self.calls()))
+        self.assertEqual(status["missing"], [])
+
+    def test_active_source_zone_allows_localsend(self):
+        self.fw(other_zones={"lan": {"sources": "192.168.1.0/24", "suffix": " (default, active)",
+                                     "open": ["53317/udp", "53317-53320/tcp"]}})
+        status = mod.check_firewall(53318)
+        self.assertFalse(status["blocked"])
+        self.assertEqual(status["missing"], ["5353/udp"])
+        self.assertEqual(status["zone"], "public")
+        self.assertFalse(any("--permanent" in call for call in self.calls()))
+
+    def test_trusted_source_zone(self):
+        self.fw(other_zones={"trusted": {"sources": "172.16.0.0/12", "target": "ACCEPT"}})
+        self.assertFalse(mod.check_firewall(53317)["blocked"])
+
+    def test_service_in_source_zone(self):
+        self.fw(other_zones={"lan": {"sources": "ipset:phones",
+                                     "services": {"localsend": ["53317/udp", "53317/tcp"]}}})
+        self.assertFalse(mod.check_firewall(53317)["blocked"])
+        self.assertTrue(mod.check_firewall(53318)["blocked"])
+
+    def test_unrelated_or_partial_zones_do_not_silence_warning(self):
+        self.fw(other_zones={
+            "inactive": {"suffix": "", "sources": "192.168.0.0/16", "target": "ACCEPT"},
+            "other-interface": {"target": "ACCEPT"},
+            "phones": {"sources": "10.0.0.1", "open": ["53317/udp"]},
+            "tablets": {"sources": "10.0.0.2", "open": ["53317/tcp"]},
+        })
+        status = mod.check_firewall(53317)
+        self.assertTrue(status["blocked"])
+        self.assertEqual(status["missing"], mod.firewall_rules(53317))
+
+    def test_rich_rules_must_accept_both_ports_for_one_source(self):
+        udp = 'rule family="ipv4" source address="10.0.0.1" port port="53317" protocol="udp" accept'
+        tcp = 'rule family="ipv4" source address="10.0.0.1" port port="53318" protocol="tcp" accept'
+        self.fw(rich=[udp, tcp.replace("accept", "reject"), tcp.replace("10.0.0.1", "10.0.0.2")])
+        self.assertTrue(mod.check_firewall(53318)["blocked"])
+        self.fw(rich=[udp, tcp])
+        self.assertFalse(mod.check_firewall(53318)["blocked"])
+        self.fw(open=["53317/udp"], rich=[tcp])
+        self.assertFalse(mod.check_firewall(53318)["blocked"])
+
+    def test_rich_source_accepts(self):
+        self.fw(rich=['rule family="ipv4" source address="192.168.1.0/24" accept'])
+        self.assertFalse(mod.check_firewall(53317)["blocked"])
+        self.fw(rich=['rule priority="-5" source ipset="phones" service name="localsend" accept'],
+                other_zones={"home": {"suffix": "", "services": {"localsend": ["53317/udp", "53317/tcp"]}}})
+        self.assertFalse(mod.check_firewall(53317)["blocked"])
+        self.assertTrue(mod.check_firewall(53318)["blocked"])
+
+    def test_unreadable_zones_are_unknown(self):
+        self.fw(unreadable=True)
+        status = mod.check_firewall(53317)
+        self.assertFalse(status["known"])
+        self.assertFalse(status["blocked"])
 
     def test_service_ports_count_as_open(self):
         self.fw(zone="home", services={"mdns": ["5353/udp"], "localsend": ["53317/tcp", "53317/udp"]})

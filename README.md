@@ -16,8 +16,8 @@ LocalSend apps already on your network.
 From a release archive:
 
 ```bash
-kpackagetool6 --type Plasma/Applet --install io.github.localsend.plasmoid-0.4.0.plasmoid
-kpackagetool6 --type Plasma/Applet --upgrade io.github.localsend.plasmoid-0.4.0.plasmoid   # later versions
+kpackagetool6 --type Plasma/Applet --install io.github.localsend.plasmoid-0.4.1.plasmoid
+kpackagetool6 --type Plasma/Applet --upgrade io.github.localsend.plasmoid-0.4.1.plasmoid   # later versions
 ```
 
 Without a terminal: right click the panel, **Add Widgets**, **Get New Widgets**, **Install Widget From
@@ -42,11 +42,16 @@ Other devices find this PC through UDP port 53317 and mDNS on UDP port 5353, and
 port 53317. A firewall that blocks these ports hides the PC from phones, even when the PC can still
 see them.
 
-The widget checks the firewall when it starts, when you change networks, when you press the refresh
-button, and every two minutes. With firewalld it asks which zone your network is in and whether that
-zone lets the ports through; if not, the Devices tab shows a warning. **Allow…** opens the missing
-ports in that zone after Plasma asks for the administrator password. **Firewall Settings** opens the
-Firewall page in System Settings. The widget never changes the firewall without that approval.
+The widget checks the firewall at startup, on network changes, on refresh, and every two minutes.
+It reads firewalld's runtime rules without administrator privileges. The Devices tab skips the warning
+if the network zone or any one active source allows both UDP discovery and the current TCP transfer
+port. This includes source-based zones and simple `accept` rich rules for a source. Other devices
+outside that source may still be blocked.
+
+**Close** dismisses the warning across refreshes until the zone or missing ports change, the warning
+clears, or the widget reloads. **Allow…** opens the missing ports for the entire network zone after
+Plasma asks for the administrator password. **Firewall Settings** opens the Firewall page in System
+Settings. Closing the warning leaves firewall rules unchanged.
 
 ![The firewall warning in Breeze light and Breeze dark](docs/popup-firewall.png)
 
