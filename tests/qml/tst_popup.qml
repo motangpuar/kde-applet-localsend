@@ -157,6 +157,29 @@ Item {
             verify(!find("firewallMessage").visible, "warning shown for an open firewall")
         }
 
+        function test_closeFirewallWarning() {
+            applet.firewall = blocked()
+            const message = find("firewallMessage")
+            tryCompare(message, "visible", true)
+            waitForRendering(message)
+            const close = walk(message, b => b.icon && b.icon.name === "dialog-close", [])[0]
+            verify(close && close.text.length > 0)
+            mouseClick(close)
+            tryCompare(message, "visible", false)
+            compare(applet.calls, [])
+
+            applet.firewall = Object.assign(blocked(), {checkedMs: 42})
+            applet.page = "history"
+            applet.page = "devices"
+            verify(!message.visible, "refresh or tab change reopened the warning")
+            applet.firewall = Object.assign(blocked(), {zone: "work"})
+            tryCompare(message, "visible", true)
+            applet.firewall = ({})
+            tryCompare(message, "visible", false)
+            applet.firewall = blocked()
+            tryCompare(message, "visible", true)
+        }
+
         function test_firewallFixInProgressDisablesAllow() {
             const fw = blocked()
             fw.fixing = true

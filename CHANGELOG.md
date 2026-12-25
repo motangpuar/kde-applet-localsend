@@ -3,6 +3,18 @@
 Every released plasmoid version is listed here. Numbers follow Semantic Versioning and match the
 archive name in the release assets.
 
+## 0.4.1 - 2026-12-25
+
+### Added
+
+- **Close** dismisses the firewall warning on the Devices tab. It stays closed across refreshes until
+  the zone or missing ports change, the warning clears, or the widget reloads.
+
+### Fixed
+
+- The applet no longer warns when firewalld allows both discovery and transfers for the same source.
+  It checks active source zones and simple source-specific `accept` rules without administrator privileges.
+
 ## 0.4.0 - 2026-12-22
 
 Plasma-native release. The popup is built only from Plasma and Kirigami components, so it takes the

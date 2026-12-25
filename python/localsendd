@@ -28,11 +28,12 @@ import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from functools import cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.4.1"
 PROTOCOL_VERSION = "2.2"
 MULTICAST_ADDR = "224.0.0.167"
 DISCOVERY_PORT = 53317
@@ -669,12 +670,64 @@ def _kcm_present() -> bool:
     return any(glob.glob(pattern) for pattern in KCM_FIREWALL_GLOBS)
 
 
+def _firewalld_fields(info: str) -> dict[str, str]:
+    """Fields shared by --list-all-zones and --info-service."""
+    return dict(re.findall(r"^[ \t]+([\w-]+):[ \t]*(.*)$", info, re.M))
+
+
+def _blocked(missing: list[str]) -> bool:
+    # mDNS is a second way to be found; on its own it does not hide the PC.
+    return any(r != MDNS_RULE for r in missing)
+
+
+def _uncovered(rules: list[str], specs: list[str]) -> list[str]:
+    return [r for r in rules if not any(_covers(p, r) for p in specs)]
+
+
+def _zone_missing(cmd: str, info: str, rules: list[str]) -> list[str]:
+    fields = _firewalld_fields(info)
+    if fields.get("target") == "ACCEPT":
+        return []
+
+    @cache
+    def service_ports(name: str) -> list[str]:
+        rc, out = _run([cmd, f"--info-service={name}"])
+        return _firewalld_fields(out).get("ports", "").split() if rc == 0 else []
+
+    missing = _uncovered(rules, fields.get("ports", "").split())
+    for service in fields.get("services", "").split():
+        if not missing:
+            return []
+        missing = _uncovered(missing, service_ports(service))
+    if not _blocked(missing):
+        return missing
+
+    # Rich rules can grant access to one source inside the interface zone. Only
+    # combine simple accepts for the same source, never TCP and UDP for different peers.
+    by_source: dict[str, list[str]] = {}
+    for line in info.splitlines():
+        match = re.fullmatch(
+            r'rule (?:priority="-?\d+" )?(?:family="ipv4" )?source ((?:address|mac|ipset)="[^"]+")'
+            r'(?: port port="([\d-]+)" protocol="(tcp|udp)"| service name="([^"]+)")? accept',
+            line.strip())
+        if not match:
+            continue
+        source, port, proto, service = match.groups()
+        if not port and not service:
+            return []  # unrestricted source accept
+        by_source.setdefault(source, []).extend(service_ports(service) if service else [f"{port}/{proto}"])
+    for specs in by_source.values():
+        remaining = _uncovered(missing, specs)
+        if not _blocked(remaining):
+            return remaining
+    return missing
+
+
 def check_firewall(https_port: int) -> dict:
     """Read whether the active firewall lets LocalSend through. Never changes anything.
 
-    `blocked` is true only when firewalld says the announcement or transfer port is closed in the
-    zone of the network in use. ufw keeps its rules root-only, so for ufw `known` is false and the
-    popup words its hint as a possibility.
+    Warn only if neither the interface zone nor an active source allows discovery and transfers.
+    ufw keeps its rules root-only, so for ufw `known` is false.
     """
     status = {"tool": "", "zone": "", "known": True, "blocked": False, "missing": [],
               "settings": _kcm_present(), "checkedMs": now_ms()}
@@ -693,23 +746,26 @@ def check_firewall(https_port: int) -> dict:
         if not zone:
             status["known"] = False
             return status
-        rc, target = _run([cmd, "--permanent", f"--zone={zone}", "--get-target"])
-        if rc == 0 and target == "ACCEPT":
-            return status  # a trusted zone takes everything
-        missing = [r for r in firewall_rules(https_port)
-                   if _run([cmd, f"--zone={zone}", f"--query-port={r}"])[0] != 0]
-        if missing:
-            # A service can open the port too (mdns, or one the user defined for LocalSend).
-            rc, out = _run([cmd, f"--zone={zone}", "--list-services"])
-            for service in out.split() if rc == 0 else []:
-                rc, info = _run([cmd, f"--info-service={service}"])
-                for line in info.splitlines() if rc == 0 else []:
-                    if line.strip().startswith("ports:"):
-                        specs = line.split(":", 1)[1].split()
-                        missing = [r for r in missing if not any(_covers(s, r) for s in specs)]
+        # One unprivileged runtime snapshot. Only zone headings are unindented.
+        rc, out = _run([cmd, "--list-all-zones"])
+        zones = {info.split(maxsplit=1)[0]: info for info in re.split(r"\n(?=\S)", out) if info.strip()}
+        if rc or zone not in zones:
+            status["known"] = False
+            return status
+        rules = firewall_rules(https_port)
+        missing = _zone_missing(cmd, zones[zone], rules)
+        if _blocked(missing):
+            for name, info in zones.items():
+                if name == zone or not re.match(r"\S+ \([^)]*\bactive\b", info):
+                    continue
+                if not _firewalld_fields(info).get("sources"):
+                    continue
+                source_missing = _zone_missing(cmd, info, rules)
+                if not _blocked(source_missing):
+                    missing = source_missing
+                    break
         status["missing"] = missing
-        # mDNS is a second way to be found; on its own it does not hide the PC.
-        status["blocked"] = any(r != MDNS_RULE for r in missing)
+        status["blocked"] = _blocked(missing)
         return status
     try:
         ufw_on = re.search(r"^\s*ENABLED\s*=\s*yes", UFW_CONF.read_text(), re.M) is not None
